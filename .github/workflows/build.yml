@@ -50,6 +50,12 @@ jobs:
         \
             ndkVersion = "30.0.16248370"' ${{ github.workspace }}/V2rayNG/app/build.gradle.kts
 
+    # Tartarus Portal: the vendored ics-openvpn module's native build
+    # requires SWIG 3+ (FIND_PACKAGE(SWIG 3.0 REQUIRED)) and CMake.
+    - name: Install SWIG and CMake for OpenVPN
+      run: |
+        sudo apt-get update && sudo apt-get install -y swig cmake
+
     - name: Restore cached libhevtun
       id: cache-libhevtun-restore
       uses: actions/cache/restore@v6

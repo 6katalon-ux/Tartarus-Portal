@@ -187,4 +187,30 @@ class TartarusPanelSyncTest {
         // id; it must not drift.
         assertEquals("tartarus-panel", TartarusPanelSync.PANEL_GROUP_ID)
     }
+
+    @Test
+    fun parseFreeServersKeepsOvpnConfig() {
+        // The FreeGate tab's OpenVPN engine needs the panel's ovpn_base64
+        // verbatim; entries without an id are skipped.
+        val json = """[
+            {"id":"jp-1","name":"Japan 1","country":"Japan","country_code":"JP",
+             "ping":120,"score":900,"ovpn_proto":"UDP","ovpn_base64":"Y2xpZW50Cg=="},
+            {"name":"No id here"},
+            {"id":"se-1","name":"Sweden 1","country":"Sweden","country_code":"SE"}
+        ]"""
+        val servers = TartarusPanelSync.parseFreeServers(json)
+
+        assertEquals(2, servers.size)
+        assertEquals("Y2xpZW50Cg==", servers[0].ovpnBase64)
+        assertEquals("UDP", servers[0].proto)
+        assertEquals(120, servers[0].ping)
+        assertEquals(900, servers[0].score)
+        assertNull(servers[1].ovpnBase64)
+    }
+
+    @Test
+    fun parseFreeServersHandlesBadJson() {
+        assertTrue(TartarusPanelSync.parseFreeServers("not json").isEmpty())
+        assertTrue(TartarusPanelSync.parseFreeServers("[]").isEmpty())
+    }
 }

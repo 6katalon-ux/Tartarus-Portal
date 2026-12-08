@@ -52,6 +52,15 @@ sealed interface MainAction {
     data object RefreshServiceState : MainAction
     data object RefreshGroups : MainAction
     data object ToggleService : MainAction
+
+    /**
+     * Tartarus Portal: toggles the FreeGate (OpenVPN) engine — connects
+     * the selected FreeGate server, or disconnects when it is running.
+     * Handled by MainActivity (it owns the VPN permission and the
+     * one-engine arbitration with Xray); the ViewModel only holds the
+     * selected FreeGate server and the OpenVPN state.
+     */
+    data object ToggleFreeGate : MainAction
     data object TestCurrentServer : MainAction
     data object TestAllServers : MainAction
     data object TestRealAllServers : MainAction

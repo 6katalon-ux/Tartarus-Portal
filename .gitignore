@@ -19,6 +19,7 @@ V2rayNG/app/release/output.json
 /captures
 V2rayNG/app/build
 V2rayNG/build
+V2rayNG/openvpn/build
 V2rayNG/local.properties
 
 # Ignore prebuilt native libraries (built from submodules by compile-hevtun.sh / AndroidLibXrayLite)

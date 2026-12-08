@@ -62,6 +62,12 @@ object TartarusPanelSync {
         val ping: Int?,
         val score: Int?,
         val proto: String?,
+        /**
+         * The server's .ovpn config, base64 (the panel's `ovpn_base64`).
+         * The OpenVPN engine decodes this when the server is connected;
+         * null for entries the panel served without a config.
+         */
+        val ovpnBase64: String? = null,
     )
 
     /** The /api/config shape — only the fields the app needs. */
@@ -150,6 +156,17 @@ object TartarusPanelSync {
     /** The free servers cached on device (from the last successful fetch). */
     fun cachedFreeServers(): List<FreeServer> {
         val json = MmkvManager.decodeTartarusFreeServers() ?: return emptyList()
+        return parseFreeServers(json)
+    }
+
+    /**
+     * Parses a cached /api/config `free` list (a JSON array) into
+     * [FreeServer]s. Pure, so unit tests can cover it without storage.
+     * Entries without an `id` are skipped; `ovpn_base64` is kept verbatim
+     * for the OpenVPN engine (null when the panel served no config).
+     * Internal for unit tests.
+     */
+    internal fun parseFreeServers(json: String): List<FreeServer> {
         val array = JsonUtil.fromJsonSafe(json, JsonArray::class.java) ?: return emptyList()
         return array.mapNotNull { element ->
             if (!element.isJsonObject) return@mapNotNull null
@@ -163,6 +180,7 @@ object TartarusPanelSync {
                 ping = obj.getInt("ping"),
                 score = obj.getInt("score"),
                 proto = obj.getString("ovpn_proto"),
+                ovpnBase64 = obj.getString("ovpn_base64"),
             )
         }
     }

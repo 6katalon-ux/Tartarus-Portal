@@ -1,10 +1,11 @@
 package com.v2ray.ang.ui.mobile.main.component
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,12 +20,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,12 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,25 +56,33 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.handler.TartarusFreeGate
+import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
+import com.v2ray.ang.handler.TartarusOpenVpn
 import com.v2ray.ang.handler.TartarusPanelSync
-import com.v2ray.ang.ui.mobile.compose.colorPing
-import com.v2ray.ang.ui.mobile.compose.colorPingRed
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
 import com.v2ray.ang.vm.PanelSyncState
 import java.util.Locale
 
-// Tartarus Portal (Design 1, "Hell Gate") palette: pure black, molten lava and gold.
-private val TartarusGold = Color(0xFFD9A441)
-private val TartarusGoldBright = Color(0xFFFFC46B)
-private val TartarusLava = Color(0xFFFF6A00)
-private val TartarusCardBg = Color(0xFF171310)
-private val TartarusCardBorder = Color(0xFF6B4F1D)
-private val TartarusMuted = Color(0xFF9C8F7A)
-private val TartarusTitle = Color(0xFFF5E9D0)
-private val TartarusBlack = Color(0xFF000000)
-private val TartarusInnerBlack = Color(0xFF0B0908)
-private val TartarusAlert = Color(0xFFD98A8A)
+// Tartarus Portal (Design 3, the mockup Matin picked): a deep navy header
+// with the white wordmark + shield and a compact status line, a clean WHITE
+// body with simple server rows (v2rayNG's Config screen style), a SMALL
+// floating connect button like stock v2rayNG/PattNG (a rounded square at
+// the bottom-right, play triangle / stop square — NOT a big round button
+// in the middle), and a standard Android bottom navigation bar.
+private val TartarusNavy = Color(0xFF1E2A4A)
+private val TartarusInk = Color(0xFF1A1D21)
+private val TartarusMuted = Color(0xFF6B7280)
+private val TartarusDivider = Color(0xFFE5E7EB)
+private val TartarusOrange = Color(0xFFC77414)
+private val TartarusGreen = Color(0xFF1E9E4A)
+private val TartarusFab = Color(0xFF7C8DA6)
+private val TartarusSelectedBg = Color(0xFFEFF4FB)
+private val TartarusSearchBg = Color(0xFFF3F4F6)
+private val TartarusSectionBg = Color(0xFFF3F4F6)
+private val TartarusAlert = Color(0xFFB3261E)
+private val TartarusDotOff = Color(0xFF9AA3B2)
 
 private const val TAB_SERVERS = 0
 private const val TAB_FREEGATE = 1
@@ -77,31 +91,40 @@ private const val TAB_CUSTOM = 3
 private const val TAB_SETTINGS = 4
 
 /**
- * Tartarus Portal minimal home: the gold wordmark, a tab row (Servers / FreeGate / Masque /
- * Custom / Settings), the tab content, and a shared bottom connect section.
+ * Tartarus Portal home (Design 3).
  *
- * - Servers: the panel-fetched premium servers (the admin panel is the source of truth;
- *   [MainViewModel.refreshPanelServers] fetches it on launch). The panel serves each
- *   server's exact proxy URI, imported verbatim — no conversion.
- * - FreeGate: the panel's free VPN Gate servers, list only (no OpenVPN engine yet, so its
- *   cards do not connect).
- * - Masque: a placeholder for MASQUE/WARP (no registration or connect flow yet).
- * - Custom Configs: the manually-added servers (the default group, so servers added by hand
- *   before this change stay here), with the stock add/import flow.
+ * - Servers: the panel-fetched premium servers (the admin panel is the
+ *   source of truth; [MainViewModel.refreshPanelServers] fetches it on
+ *   launch). The panel serves each server's exact proxy URI, imported
+ *   verbatim — no conversion.
+ * - FreeGate: the panel's free VPN Gate servers, grouped by country with
+ *   search and region filters. Tapping a row SELECTS it as the OpenVPN
+ *   connect target; the floating button connects it (see
+ *   [TartarusOpenVpn]; the engine binary is not in this build yet, so
+ *   the button reports that instead of pretending to connect).
+ * - Masque: a placeholder for MASQUE/WARP (no registration or connect
+ *   flow yet).
+ * - Custom Configs: the manually-added servers (the default group, so
+ *   servers added by hand before this change stay here), with the stock
+ *   add/import flow.
  * - Settings: every PattNG settings screen, reused as-is.
  *
- * Connect (stock PattNG model): the big lava-ring Connect button and the connection status
- * line live in a shared bottom section, visible on EVERY tab — pick a server in any tab
- * and connect with the bottom control, exactly like the stock main screen's bottom bar.
- * Tapping a server card SELECTS it (gold dot, becomes the connect target); the pencil
- * icon on the card opens the stock profile editor. The status line is tappable while
- * connected: it tests the current server, as in stock PattNG. Each server tab also has
- * a Test action that runs the stock delay test on that tab's servers and shows the
- * latency in ms on each card.
+ * Connect (stock PattNG model): the small floating button always acts on
+ * the globally selected server — the Xray server on the Servers/Custom
+ * tabs, the FreeGate server on the FreeGate tab — and stops whichever
+ * engine is running. Only one engine runs at a time (MainActivity stops
+ * Xray before OpenVPN starts, and OpenVPN before Xray starts).
+ * Tapping a server row SELECTS it (highlighted, becomes the connect
+ * target); the pencil icon opens the stock profile editor; the share
+ * icon copies the server link. The header status line shows the live
+ * state: Xray status + selected server + ping, or the OpenVPN state
+ * while FreeGate is the active engine. Each Xray tab also has a Test
+ * action that runs the stock delay test and shows the latency in ms.
  *
- * This screen only reads [MainViewModel] state and dispatches the same [MainAction]s the
- * stock main screen uses; the VPN/core path is untouched. The stock [MainScreen] is kept
- * intact (hidden, not deleted) and still backs the TV launcher through [TvMainActivity].
+ * This screen only reads [MainViewModel] state and dispatches the same
+ * [MainAction]s the stock main screen uses; the VPN/core path is
+ * untouched. The stock [MainScreen] is kept intact (hidden, not deleted)
+ * and still backs the TV launcher through [TvMainActivity].
  */
 @Composable
 fun TartarusHomeScreen(
@@ -120,90 +143,61 @@ fun TartarusHomeScreen(
     val customState by customStateFlow.collectAsStateWithLifecycle()
     val freeServers by mainViewModel.freeServers.collectAsStateWithLifecycle()
     val panelSyncState by mainViewModel.panelSyncState.collectAsStateWithLifecycle()
+    val openVpnState by mainViewModel.openVpnState.collectAsStateWithLifecycle()
+    val selectedFreeServerId by mainViewModel.selectedFreeServerId.collectAsStateWithLifecycle()
     val displayText = mainViewModel.formatStatus(uiState.status)
-    val isRunning = uiState.isRunning
     var selectedTab by rememberSaveable { mutableIntStateOf(TAB_SERVERS) }
+
+    val isOpenVpnActive = openVpnState is TartarusOpenVpn.OpenVpnState.Connecting ||
+        openVpnState is TartarusOpenVpn.OpenVpnState.Connected
+    val isAnyRunning = uiState.isRunning || isOpenVpnActive
+
+    // Header status: the OpenVPN state while FreeGate is the active
+    // engine, otherwise the Xray status + selected server + ping.
+    val selectedRow = (panelState.rows + customState.rows)
+        .firstOrNull { it.guid == uiState.selectedGuid }
+    val headerStatusText = when (val ovpn = openVpnState) {
+        is TartarusOpenVpn.OpenVpnState.Connecting ->
+            stringResource(R.string.tartarus_openvpn_connecting, ovpn.serverName)
+        is TartarusOpenVpn.OpenVpnState.Connected ->
+            stringResource(R.string.tartarus_openvpn_connected, ovpn.serverName)
+        is TartarusOpenVpn.OpenVpnState.Failed ->
+            stringResource(R.string.tartarus_openvpn_failed)
+        else -> {
+            val ping = selectedRow?.testDelayMillis?.takeIf { it > 0 }?.let {
+                stringResource(R.string.server_test_delay_value, it)
+            }
+            listOfNotNull(displayText, selectedRow?.remarks, ping).joinToString(" • ")
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(TartarusBlack)
-            // The status line at the bottom was half cut off by the system
-            // navigation bar on gesture-navigation phones; the nav-bar inset
-            // keeps every line above it.
+            .background(Color.White)
             .navigationBarsPadding()
     ) {
-        // Gold wordmark.
-        Text(
-            text = stringResource(R.string.app_name).uppercase(Locale.ROOT),
-            color = TartarusGold,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Serif,
-            letterSpacing = 6.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 28.dp)
+        // Navy header: shield + wordmark + compact status line.
+        TartarusNavyHeader(
+            statusText = headerStatusText,
+            isRunning = isAnyRunning
         )
-        TartarusWordmarkDivider()
 
-        // Tab row: Servers / FreeGate / Masque / Custom / Settings.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp)
-        ) {
-            TartarusTab(
-                labelRes = R.string.tartarus_tab_servers,
-                selected = selectedTab == TAB_SERVERS,
-                onClick = {
-                    selectedTab = TAB_SERVERS
-                    // Manual adds target the selected group; point it at the
-                    // panel group while this tab is showing.
-                    onAction(MainAction.SelectGroup(TartarusPanelSync.PANEL_GROUP_ID))
-                },
-                modifier = Modifier.weight(1f)
-            )
-            TartarusTab(
-                labelRes = R.string.tartarus_tab_freegate,
-                selected = selectedTab == TAB_FREEGATE,
-                onClick = { selectedTab = TAB_FREEGATE },
-                modifier = Modifier.weight(1f)
-            )
-            TartarusTab(
-                labelRes = R.string.tartarus_tab_masque,
-                selected = selectedTab == TAB_MASQUE,
-                onClick = { selectedTab = TAB_MASQUE },
-                modifier = Modifier.weight(1f)
-            )
-            TartarusTab(
-                labelRes = R.string.tartarus_tab_custom,
-                selected = selectedTab == TAB_CUSTOM,
-                onClick = {
-                    selectedTab = TAB_CUSTOM
-                    // Manual adds target the selected group; point it at the
-                    // default group (the manually-added servers) here.
-                    onAction(MainAction.SelectGroup(AppConfig.DEFAULT_SUBSCRIPTION_ID))
-                },
-                modifier = Modifier.weight(1f)
-            )
-            TartarusTab(
-                labelRes = R.string.title_settings,
-                selected = selectedTab == TAB_SETTINGS,
-                onClick = { selectedTab = TAB_SETTINGS },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Tab content fills the space above the shared bottom connect section.
+        // Tab content fills the space above the bottom navigation; the
+        // floating connect button sits at its bottom-right corner.
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
             when (selectedTab) {
-                TAB_FREEGATE -> TartarusFreeGateTab(freeServers = freeServers)
+                TAB_FREEGATE -> TartarusFreeGateTab(
+                    freeServers = freeServers,
+                    selectedId = selectedFreeServerId,
+                    panelSyncState = panelSyncState,
+                    onSelect = { id -> mainViewModel.selectFreeServer(id) },
+                    onRefresh = { mainViewModel.refreshPanelServers() }
+                )
                 TAB_MASQUE -> TartarusMasqueTab()
                 TAB_CUSTOM -> TartarusCustomTab(
                     rows = customState.rows,
@@ -219,134 +213,212 @@ fun TartarusHomeScreen(
                     onRefresh = { mainViewModel.refreshPanelServers() }
                 )
             }
+
+            // Small floating connect button, like stock v2rayNG: a
+            // rounded square at the bottom-right, above the bottom
+            // navigation. It always acts on the globally selected
+            // server — stopping whichever engine is running first.
+            TartarusFab(
+                isRunning = isAnyRunning,
+                onClick = {
+                    when {
+                        isOpenVpnActive -> onAction(MainAction.ToggleFreeGate)
+                        uiState.isRunning -> onAction(MainAction.ToggleService)
+                        selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
+                        else -> onAction(MainAction.ToggleService)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 16.dp)
+            )
         }
 
-        // Shared bottom connect section, visible on EVERY tab: the lava-ring
-        // Connect/Disconnect button and the status line. The user picks a
-        // server in any tab and connects here — the stock PattNG model, where
-        // the bottom bar always acts on the globally selected server.
-        TartarusBottomConnect(
-            isRunning = isRunning,
-            displayText = displayText,
-            onToggle = { onAction(MainAction.ToggleService) },
-            onTestCurrent = { onAction(MainAction.TestCurrentServer) }
+        // Android bottom navigation: Servers / FreeGate / Masque /
+        // Custom / Settings. Switching to Servers/Custom also points
+        // the selected group at that tab's servers (the Test action
+        // tests the selected group's servers).
+        TartarusBottomNav(
+            selectedTab = selectedTab,
+            onSelect = { tab ->
+                selectedTab = tab
+                when (tab) {
+                    TAB_SERVERS -> onAction(MainAction.SelectGroup(TartarusPanelSync.PANEL_GROUP_ID))
+                    TAB_CUSTOM -> onAction(MainAction.SelectGroup(AppConfig.DEFAULT_SUBSCRIPTION_ID))
+                }
+            }
         )
+    }
+}
+
+/** The navy header: a white shield, the wordmark, and the status line. */
+@Composable
+private fun TartarusNavyHeader(
+    statusText: String,
+    isRunning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(TartarusNavy)
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_privacy_24dp),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(40.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.app_name).uppercase(Locale.ROOT),
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (isRunning) TartarusGreen else TartarusDotOff)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = statusText,
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
 /**
- * The shared bottom connect section: the big lava-ring Connect/Disconnect button, the
- * Connect/Disconnect label, and the connection status line. Tapping the status line
- * while connected tests the current server (stock PattNG: the bottom bar's track tap
- * is [MainAction.TestCurrentServer]).
+ * The small floating connect button, like stock v2rayNG: a rounded
+ * square (grey-blue) with a white play triangle when disconnected and
+ * the stop square when connected.
  */
 @Composable
-private fun TartarusBottomConnect(
+private fun TartarusFab(
     isRunning: Boolean,
-    displayText: String,
-    onToggle: () -> Unit,
-    onTestCurrent: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        TartarusConnectButton(
-            isRunning = isRunning,
-            onClick = onToggle,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-        Text(
-            text = stringResource(
-                if (isRunning) R.string.tartarus_disconnect else R.string.tartarus_connect
-            ),
-            color = TartarusGoldBright,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp)
-        )
-        TartarusStatusLine(
-            displayText = displayText,
-            isRunning = isRunning,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onTestCurrent)
-                .padding(top = 12.dp, bottom = 18.dp)
-        )
-    }
-}
-
-@Composable
-private fun TartarusTab(
-    labelRes: Int,
-    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = modifier.size(64.dp),
+        shape = RoundedCornerShape(16.dp),
+        containerColor = TartarusFab,
+        contentColor = Color.White,
+        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp)
     ) {
-        Text(
-            text = stringResource(labelRes),
-            color = if (selected) TartarusGoldBright else TartarusMuted,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Box(
-            modifier = Modifier
-                .width(56.dp)
-                .height(2.dp)
-                .background(if (selected) TartarusGold else Color.Transparent)
+        Icon(
+            painter = painterResource(
+                if (isRunning) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp
+            ),
+            contentDescription = stringResource(
+                if (isRunning) R.string.acc_stop else R.string.acc_start
+            ),
+            tint = Color.White,
+            modifier = Modifier.size(28.dp)
         )
     }
 }
 
-/** The thin gold rule under the wordmark, with a small bright centre, as in the mockup. */
+/** The Android bottom navigation bar with the five Tartarus tabs. */
 @Composable
-private fun TartarusWordmarkDivider() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+private fun TartarusBottomNav(
+    selectedTab: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    NavigationBar(
+        modifier = modifier,
+        containerColor = Color.White,
+        tonalElevation = 0.dp
     ) {
-        Box(
-            modifier = Modifier
-                .width(56.dp)
-                .height(1.dp)
-                .background(TartarusGold.copy(alpha = 0.6f))
+        TartarusNavItem(
+            tab = TAB_SERVERS,
+            labelRes = R.string.tartarus_tab_servers,
+            iconRes = R.drawable.ic_subscriptions_24dp,
+            selectedTab = selectedTab,
+            onSelect = onSelect
         )
-        Box(
-            modifier = Modifier
-                .padding(horizontal = 6.dp)
-                .size(6.dp)
-                .rotate(45f)
-                .background(TartarusGoldBright)
+        TartarusNavItem(
+            tab = TAB_FREEGATE,
+            labelRes = R.string.tartarus_tab_freegate,
+            iconRes = R.drawable.ic_privacy_24dp,
+            selectedTab = selectedTab,
+            onSelect = onSelect
         )
-        Box(
-            modifier = Modifier
-                .width(56.dp)
-                .height(1.dp)
-                .background(TartarusGold.copy(alpha = 0.6f))
+        TartarusNavItem(
+            tab = TAB_MASQUE,
+            labelRes = R.string.tartarus_tab_masque,
+            iconRes = R.drawable.ic_lock_24dp,
+            selectedTab = selectedTab,
+            onSelect = onSelect
+        )
+        TartarusNavItem(
+            tab = TAB_CUSTOM,
+            labelRes = R.string.tartarus_tab_custom,
+            iconRes = R.drawable.ic_edit_24dp,
+            selectedTab = selectedTab,
+            onSelect = onSelect
+        )
+        TartarusNavItem(
+            tab = TAB_SETTINGS,
+            labelRes = R.string.title_settings,
+            iconRes = R.drawable.ic_settings_24dp,
+            selectedTab = selectedTab,
+            onSelect = onSelect
         )
     }
+}
+
+@Composable
+private fun TartarusNavItem(
+    tab: Int,
+    labelRes: Int,
+    iconRes: Int,
+    selectedTab: Int,
+    onSelect: (Int) -> Unit
+) {
+    NavigationBarItem(
+        selected = selectedTab == tab,
+        onClick = { onSelect(tab) },
+        icon = {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp)
+            )
+        },
+        label = { Text(text = stringResource(labelRes), fontSize = 12.sp) },
+        colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = TartarusNavy,
+            selectedTextColor = TartarusNavy,
+            unselectedIconColor = TartarusMuted,
+            unselectedTextColor = TartarusMuted,
+            indicatorColor = Color.Transparent
+        )
+    )
 }
 
 /**
- * Servers tab: the panel server list. The Connect button and status line live in the
- * shared bottom section now. Tapping a card SELECTS that server (the connect target);
- * the pencil icon opens the stock profile editor. Test runs the stock delay test on
- * this tab's servers and shows the latency in ms on each card.
+ * Servers tab: the panel server list in white rows. Tapping a row
+ * SELECTS that server (the connect target); the pencil icon opens the
+ * stock profile editor; the share icon copies the server link. Test
+ * runs the stock delay test on this tab's servers and shows the
+ * latency in ms on each row.
  */
 @Composable
 private fun TartarusServersTab(
@@ -360,20 +432,19 @@ private fun TartarusServersTab(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.tartarus_servers),
-                color = TartarusGold,
-                fontSize = 13.sp,
+                text = stringResource(R.string.tartarus_tab_servers),
+                color = TartarusInk,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 3.sp,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = stringResource(R.string.tartarus_test),
-                color = TartarusGold,
+                color = TartarusNavy,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -389,7 +460,7 @@ private fun TartarusServersTab(
             } else {
                 Text(
                     text = stringResource(R.string.tartarus_refresh),
-                    color = TartarusGold,
+                    color = TartarusNavy,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable(onClick = onRefresh)
@@ -420,18 +491,18 @@ private fun TartarusServersTab(
             }
         } else {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                // The floating button covers the bottom-right corner;
+                // the padding lets the last row scroll above it.
+                contentPadding = PaddingValues(bottom = 88.dp)
             ) {
                 items(rows, key = { it.guid }) { row ->
-                    TartarusServerCard(
+                    TartarusServerRow(
                         row = row,
                         isSelected = row.guid == selectedGuid,
                         onSelect = { guid -> onAction(MainAction.SelectServer(guid)) },
-                        onEdit = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) }
+                        onEdit = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
+                        onShare = { guid -> onAction(MainAction.ShareClipboard(guid)) }
                     )
                 }
             }
@@ -440,22 +511,115 @@ private fun TartarusServersTab(
 }
 
 /**
- * FreeGate tab: the panel's free VPN Gate servers in the same dark-card style. The cards
- * are not clickable: the OpenVPN engine is a separate next step, so tapping a free server
- * must not start the Xray connect path.
+ * FreeGate tab: the panel's free VPN Gate servers, categorized by
+ * country (تفکیک سازی) with a search field and region filters. Each
+ * country is a section (flag + country name + count), fastest server
+ * first. Tapping a row SELECTS it as the OpenVPN connect target — the
+ * rows never open an editor (free servers have nothing to edit).
  */
 @Composable
-private fun TartarusFreeGateTab(freeServers: List<TartarusPanelSync.FreeServer>) {
+private fun TartarusFreeGateTab(
+    freeServers: List<TartarusPanelSync.FreeServer>,
+    selectedId: String?,
+    panelSyncState: PanelSyncState,
+    onSelect: (String) -> Unit,
+    onRefresh: () -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    // -1 = all regions; otherwise the FreeGateRegion ordinal.
+    var regionOrdinal by rememberSaveable { mutableIntStateOf(-1) }
+    val region = FreeGateRegion.entries.getOrNull(regionOrdinal)
+    val groups = remember(freeServers, query, region) {
+        TartarusFreeGate.groupFreeServers(freeServers, query, region)
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(R.string.tartarus_servers),
-            color = TartarusGold,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 3.sp,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)
+        TextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(text = stringResource(R.string.tartarus_freegate_search)) },
+            leadingIcon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_search_24dp),
+                    contentDescription = null,
+                    tint = TartarusMuted
+                )
+            },
+            singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = TartarusSearchBg,
+                unfocusedContainerColor = TartarusSearchBg,
+                disabledContainerColor = TartarusSearchBg,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = TartarusNavy
+            ),
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp)
         )
-        if (freeServers.isEmpty()) {
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TartarusChip(
+                labelRes = R.string.tartarus_freegate_all,
+                selected = region == null,
+                onClick = { regionOrdinal = -1 }
+            )
+            FreeGateRegion.entries.forEach { entry ->
+                TartarusChip(
+                    labelRes = tartarusRegionLabelRes(entry),
+                    selected = region == entry,
+                    onClick = { regionOrdinal = entry.ordinal }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.tartarus_tab_freegate),
+                color = TartarusInk,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            if (panelSyncState == PanelSyncState.Refreshing) {
+                Text(
+                    text = stringResource(R.string.tartarus_panel_refreshing),
+                    color = TartarusMuted,
+                    fontSize = 12.sp
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.tartarus_refresh),
+                    color = TartarusNavy,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(onClick = onRefresh)
+                )
+            }
+        }
+        if (panelSyncState == PanelSyncState.Failed) {
+            Text(
+                text = stringResource(R.string.tartarus_panel_refresh_failed),
+                color = TartarusAlert,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
+            )
+        }
+
+        if (groups.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -463,35 +627,112 @@ private fun TartarusFreeGateTab(freeServers: List<TartarusPanelSync.FreeServer>)
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = stringResource(R.string.tartarus_no_servers),
+                    text = stringResource(
+                        if (freeServers.isEmpty()) R.string.tartarus_no_servers
+                        else R.string.tartarus_freegate_no_match
+                    ),
                     color = TartarusMuted,
                     fontSize = 15.sp
                 )
             }
         } else {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                // The floating button covers the bottom-right corner;
+                // the padding lets the last row scroll above it.
+                contentPadding = PaddingValues(bottom = 88.dp)
             ) {
-                items(freeServers, key = { it.id }) { server ->
-                    TartarusFreeServerCard(server = server)
+                groups.forEach { group ->
+                    stickyHeader(key = group.countryCode) {
+                        TartarusCountryHeader(group = group)
+                    }
+                    items(group.servers, key = { it.id }) { server ->
+                        TartarusFreeServerRow(
+                            server = server,
+                            isSelected = server.id == selectedId,
+                            onSelect = onSelect
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+private fun tartarusRegionLabelRes(region: FreeGateRegion): Int = when (region) {
+    FreeGateRegion.EUROPE -> R.string.tartarus_region_europe
+    FreeGateRegion.ASIA -> R.string.tartarus_region_asia
+    FreeGateRegion.AMERICAS -> R.string.tartarus_region_americas
+    FreeGateRegion.AFRICA -> R.string.tartarus_region_africa
+    FreeGateRegion.OCEANIA -> R.string.tartarus_region_oceania
+    FreeGateRegion.OTHER -> R.string.tartarus_region_other
+}
+
+@Composable
+private fun TartarusChip(
+    labelRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) TartarusNavy else Color.White)
+            .border(
+                1.dp,
+                if (selected) TartarusNavy else TartarusDivider,
+                RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = stringResource(labelRes),
+            color = if (selected) Color.White else TartarusInk,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+/** One FreeGate country section header: flag + country name + count. */
+@Composable
+private fun TartarusCountryHeader(group: TartarusFreeGate.FreeGateCountryGroup) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(TartarusSectionBg)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = TartarusFreeGate.countryFlagEmoji(group.countryCode),
+            fontSize = 18.sp,
+            modifier = Modifier.padding(end = 8.dp)
+        )
+        Text(
+            text = group.country,
+            color = TartarusInk,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = stringResource(R.string.tartarus_freegate_count, group.servers.size),
+            color = TartarusMuted,
+            fontSize = 13.sp
+        )
+    }
+}
+
 /**
- * Custom Configs tab: the manually-added servers (the default group). The + button opens
- * the stock add/import flow. Tapping a card SELECTS that server, so it can be connected
- * with the shared bottom button — this is what was broken before (tap opened the
- * editor, so a Custom server could never be connected). The pencil icon on the card
- * opens the stock profile editor, so every PattNG per-server option is available.
- * Test runs the stock delay test on this tab's servers. This tab is separate from the
- * Servers tab, which shows only the panel-fetched servers.
+ * Custom Configs tab: the manually-added servers (the default group).
+ * The + button opens the stock add/import flow. Tapping a row SELECTS
+ * that server, so it can be connected with the floating button. The
+ * pencil icon opens the stock profile editor, so every PattNG
+ * per-server option is available. Test runs the stock delay test on
+ * this tab's servers.
  */
 @Composable
 private fun TartarusCustomTab(
@@ -504,20 +745,19 @@ private fun TartarusCustomTab(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.tartarus_tab_custom).uppercase(Locale.ROOT),
-                color = TartarusGold,
-                fontSize = 13.sp,
+                text = stringResource(R.string.tartarus_tab_custom),
+                color = TartarusInk,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 3.sp,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = stringResource(R.string.tartarus_test),
-                color = TartarusGold,
+                color = TartarusNavy,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -529,7 +769,7 @@ private fun TartarusCustomTab(
                     Icon(
                         painter = painterResource(R.drawable.ic_add_24dp),
                         contentDescription = stringResource(R.string.acc_add),
-                        tint = TartarusGoldBright
+                        tint = TartarusNavy
                     )
                 }
                 DropdownMenu(
@@ -569,18 +809,18 @@ private fun TartarusCustomTab(
             }
         } else {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                // The floating button covers the bottom-right corner;
+                // the padding lets the last row scroll above it.
+                contentPadding = PaddingValues(bottom = 88.dp)
             ) {
                 items(rows, key = { it.guid }) { row ->
-                    TartarusServerCard(
+                    TartarusServerRow(
                         row = row,
                         isSelected = row.guid == selectedGuid,
                         onSelect = { guid -> onAction(MainAction.SelectServer(guid)) },
-                        onEdit = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) }
+                        onEdit = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
+                        onShare = { guid -> onAction(MainAction.ShareClipboard(guid)) }
                     )
                 }
             }
@@ -589,26 +829,27 @@ private fun TartarusCustomTab(
 }
 
 /**
- * Settings tab: every PattNG settings screen, reused as-is through the stock
- * [MainDestination]s. Tapping a row opens that screen; nothing here is rebuilt.
+ * Settings tab: every PattNG settings screen, reused as-is through the
+ * stock [MainDestination]s. Tapping a row opens that screen; nothing
+ * here is rebuilt.
  */
 @Composable
 private fun TartarusSettingsTab(onNavigate: (MainDestination) -> Unit) {
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
-            text = stringResource(R.string.title_settings).uppercase(Locale.ROOT),
-            color = TartarusGold,
-            fontSize = 13.sp,
+            text = stringResource(R.string.title_settings),
+            color = TartarusInk,
+            fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 3.sp,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)
         )
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 88.dp)
         ) {
             items(drawerItems, key = { it.name }) { destination ->
                 TartarusSettingsRow(
@@ -629,8 +870,8 @@ private fun TartarusSettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(TartarusCardBg)
-            .border(1.dp, TartarusCardBorder, RoundedCornerShape(12.dp))
+            .background(Color(0xFFF9FAFB))
+            .border(1.dp, TartarusDivider, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
@@ -638,13 +879,13 @@ private fun TartarusSettingsRow(
             Icon(
                 painter = painterResource(destination.iconRes),
                 contentDescription = null,
-                tint = TartarusGold,
+                tint = TartarusNavy,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = stringResource(destination.labelRes),
-                color = TartarusTitle,
+                color = TartarusInk,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -653,7 +894,7 @@ private fun TartarusSettingsRow(
             )
             Text(
                 text = "›",
-                color = TartarusGold,
+                color = TartarusNavy,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -662,9 +903,10 @@ private fun TartarusSettingsRow(
 }
 
 /**
- * Masque tab (placeholder): a short note only. The shared bottom section is the
- * connect control now, so this tab must not show a second, no-op connect button.
- * WARP registration and the Masque connect flow are a separate next step.
+ * Masque tab (placeholder): a short note only. The floating button is
+ * the connect control now, so this tab must not show a second, no-op
+ * connect button. WARP registration and the Masque connect flow are a
+ * separate next step.
  */
 @Composable
 private fun TartarusMasqueTab() {
@@ -686,112 +928,31 @@ private fun TartarusMasqueTab() {
 }
 
 /**
- * The big circular Connect button: a molten-lava ring around a dark core, with a gold
- * flame for Connect and the stock stop glyph for Disconnect. The ring is a lava disc
- * behind a smaller dark disc (so the ring is an exact 16dp), with a bright inner edge
- * between the lava and the core and a soft lava halo outside; the sweep gradient uses
- * uneven colour stops so the ring reads as cracked, glowing lava rather than a flat
- * orange gradient. No animation: the polish is in the ring, the flame and the glow.
+ * A white server row (Servers / Custom tabs), in the mockup's style:
+ * name, address, then the protocol in orange with the ping in green on
+ * the right; share and edit icons on the right. Tapping the row SELECTS
+ * the server (the connect target); the pencil opens the stock profile
+ * editor; the share icon copies the server link. No delete button: the
+ * stock flow deletes only after a confirm dialog, which this screen
+ * does not build — and panel servers are managed by the panel anyway.
  */
 @Composable
-private fun TartarusConnectButton(
-    isRunning: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val lavaRing = Brush.sweepGradient(
-        colorStops = arrayOf(
-            0.00f to Color(0xFFFF8C1A),
-            0.12f to Color(0xFFFF4500),
-            0.28f to Color(0xFFFFC46B),
-            0.45f to Color(0xFFB81F00),
-            0.62f to Color(0xFFFF7A1A),
-            0.80f to Color(0xFFFFD27A),
-            1.00f to Color(0xFFFF8C1A)
-        )
-    )
-    Box(
-        modifier = modifier
-            .size(268.dp)
-            .background(
-                brush = Brush.radialGradient(
-                    listOf(
-                        TartarusLava.copy(alpha = 0.35f),
-                        TartarusLava.copy(alpha = 0.12f),
-                        Color.Transparent
-                    )
-                ),
-                shape = CircleShape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        // Lava disc (232dp); the dark core (200dp) centred on top leaves a 16dp ring.
-        Box(
-            modifier = Modifier
-                .size(232.dp)
-                .clip(CircleShape)
-                .background(lavaRing)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(200.dp)
-                    .clip(CircleShape)
-                    .background(TartarusInnerBlack)
-                    // Bright inner edge between the lava and the dark core.
-                    .border(2.dp, Color(0xFFFFB84D), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isRunning) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_stop_24dp),
-                        contentDescription = stringResource(R.string.acc_stop),
-                        tint = TartarusGoldBright,
-                        modifier = Modifier.size(64.dp)
-                    )
-                } else {
-                    // The gold flame artwork (untinted: it carries its own gold).
-                    Image(
-                        painter = painterResource(R.drawable.ic_tartarus_flame),
-                        contentDescription = stringResource(R.string.acc_start),
-                        modifier = Modifier.size(96.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * A server card. Stock PattNG behaviour: tapping the card SELECTS the server (the
- * connect target); the pencil icon opens the stock profile editor. The latency from
- * the stock delay test shows on the second line when a test has run.
- */
-@Composable
-private fun TartarusServerCard(
+private fun TartarusServerRow(
     row: ServerRowUiModel,
     isSelected: Boolean,
     onSelect: ((String) -> Unit)?,
-    onEdit: ((String, ProfileItem) -> Unit)? = null
+    onEdit: ((String, ProfileItem) -> Unit)? = null,
+    onShare: ((String) -> Unit)? = null
 ) {
     val pingText = if (row.testDelayMillis == 0L) {
         ""
     } else {
         stringResource(R.string.server_test_delay_value, row.testDelayMillis)
     }
-    // Second line, as in the mockup: location • type • ping.
-    val detailLine = listOfNotNull(
-        row.statistics.takeIf { it.isNotBlank() },
-        row.typeDescription.takeIf { it.isNotBlank() },
-        pingText.takeIf { it.isNotEmpty() }
-    ).joinToString(" • ")
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(TartarusCardBg)
-            .border(1.dp, TartarusCardBorder, RoundedCornerShape(12.dp))
+            .background(if (isSelected) TartarusSelectedBg else Color.White)
             .then(
                 if (onSelect != null) {
                     Modifier.clickable { onSelect(row.guid) }
@@ -799,38 +960,65 @@ private fun TartarusServerCard(
                     Modifier
                 }
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isSelected) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(colorPing)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
+                Text(
+                    text = row.remarks,
+                    color = TartarusInk,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (row.statistics.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = row.remarks,
-                        color = TartarusTitle,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (detailLine.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = detailLine,
+                        text = row.statistics,
                         color = TartarusMuted,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (row.typeDescription.isNotBlank() || pingText.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = row.typeDescription,
+                            color = TartarusOrange,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (pingText.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = pingText,
+                                color = TartarusGreen,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+            if (onShare != null) {
+                IconButton(
+                    onClick = { onShare(row.guid) },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_share_24dp),
+                        contentDescription = stringResource(R.string.tartarus_share_server),
+                        tint = TartarusMuted,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -842,91 +1030,100 @@ private fun TartarusServerCard(
                     Icon(
                         painter = painterResource(R.drawable.ic_edit_24dp),
                         contentDescription = stringResource(R.string.acc_edit),
-                        tint = TartarusGold,
+                        tint = TartarusMuted,
                         modifier = Modifier.size(22.dp)
                     )
                 }
             }
         }
+        HorizontalDivider(color = TartarusDivider, thickness = 1.dp)
     }
 }
 
-/** A free VPN Gate server card: name, country • Free Gate • ping, chevron; not clickable. */
+/**
+ * A free VPN Gate server row: flag, name, country • OpenVPN transport,
+ * then the score in orange with the ping in green on the right. Tapping
+ * SELECTS it as the OpenVPN connect target; there is no editor.
+ */
 @Composable
-private fun TartarusFreeServerCard(server: TartarusPanelSync.FreeServer) {
+private fun TartarusFreeServerRow(
+    server: TartarusPanelSync.FreeServer,
+    isSelected: Boolean,
+    onSelect: (String) -> Unit
+) {
     val pingText = server.ping?.let {
         stringResource(R.string.server_test_delay_value, it.toLong())
     }.orEmpty()
-    val detailLine = listOfNotNull(
-        server.country.takeIf { it.isNotBlank() },
-        stringResource(R.string.tartarus_tab_freegate),
-        pingText.takeIf { it.isNotEmpty() }
-    ).joinToString(" • ")
-    Box(
+    val scoreText = server.score?.let {
+        stringResource(R.string.tartarus_freegate_score, it)
+    }.orEmpty()
+    val transport = listOfNotNull(
+        "OpenVPN",
+        server.proto?.takeIf { it.isNotBlank() }
+    ).joinToString(" ")
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(TartarusCardBg)
-            .border(1.dp, TartarusCardBorder, RoundedCornerShape(12.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .background(if (isSelected) TartarusSelectedBg else Color.White)
+            .clickable { onSelect(server.id) }
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = TartarusFreeGate.countryFlagEmoji(server.countryCode),
+                fontSize = 28.sp,
+                modifier = Modifier.padding(end = 12.dp)
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = server.name,
-                    color = TartarusTitle,
+                    color = TartarusInk,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (detailLine.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = detailLine,
-                        color = TartarusMuted,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = listOfNotNull(
+                        server.country.takeIf { it.isNotBlank() },
+                        transport
+                    ).joinToString(" • "),
+                    color = TartarusMuted,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (scoreText.isNotEmpty() || pingText.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (scoreText.isNotEmpty()) {
+                            Text(
+                                text = scoreText,
+                                color = TartarusOrange,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        if (pingText.isNotEmpty()) {
+                            Text(
+                                text = pingText,
+                                color = TartarusGreen,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
-            Text(
-                text = "›",
-                color = TartarusGold,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 8.dp)
-            )
         }
-    }
-}
-
-@Composable
-private fun TartarusStatusLine(
-    displayText: String,
-    isRunning: Boolean,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(if (isRunning) colorPing else Color(0xFF8A7F70))
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = displayText,
-            color = TartarusMuted,
-            fontSize = 13.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
+        HorizontalDivider(color = TartarusDivider, thickness = 1.dp)
     }
 }

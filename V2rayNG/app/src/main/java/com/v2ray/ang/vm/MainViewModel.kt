@@ -25,6 +25,8 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.TartarusOpenVpn
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainServiceEvent
@@ -135,6 +137,29 @@ class MainViewModel(
     private val _freeServers = MutableStateFlow<List<TartarusPanelSync.FreeServer>>(emptyList())
     val freeServers: StateFlow<List<TartarusPanelSync.FreeServer>> = _freeServers.asStateFlow()
 
+    /**
+     * Tartarus Portal: the OpenVPN engine state (FreeGate), from
+     * [TartarusOpenVpn]. The home observes this for the header status
+     * and the floating connect button when OpenVPN is the active engine.
+     */
+    val openVpnState: StateFlow<TartarusOpenVpn.OpenVpnState> = TartarusOpenVpn.state
+
+    /**
+     * Tartarus Portal: the selected FreeGate server (its panel `id` —
+     * never an index — persisted in MMKV so the connect target survives
+     * a restart). Null when no free server is selected yet.
+     */
+    private val _selectedFreeServerId = MutableStateFlow<String?>(
+        MmkvManager.decodeTartarusFreeSelected(),
+    )
+    val selectedFreeServerId: StateFlow<String?> = _selectedFreeServerId.asStateFlow()
+
+    /** Tartarus Portal: selects a FreeGate server as the connect target. */
+    fun selectFreeServer(id: String) {
+        _selectedFreeServerId.value = id
+        MmkvManager.encodeTartarusFreeSelected(id)
+    }
+
     // ---------- Keyword filtering ----------
     private var filterJob: Job? = null
 
@@ -206,6 +231,9 @@ class MainViewModel(
         collectServiceEvents()
         setupGroupTab()
         refreshPanelServers()
+        // Tartarus Portal: listen to the OpenVPN engine's status
+        // broadcasts so the home shows the real FreeGate state.
+        TartarusOpenVpn.register(application)
     }
 
     private fun collectServiceEvents() {
@@ -416,6 +444,7 @@ class MainViewModel(
 
             MainAction.Exit,
             MainAction.ToggleService,
+            MainAction.ToggleFreeGate,
             MainAction.TestCurrentServer,
             MainAction.ImportQRcode,
             MainAction.ImportConfigLocal,
@@ -740,6 +769,20 @@ class MainViewModel(
             _panelSyncState.value = PanelSyncState.Refreshing
             val result = TartarusPanelSync.refreshFromPanel()
             _freeServers.value = TartarusPanelSync.cachedFreeServers()
+            // The panel refresh may have removed the selected FreeGate
+            // server; fall back to the first free server so the floating
+            // button still has a FreeGate target, or clear the selection
+            // when the panel lists no free servers at all.
+            val selectedFree = _selectedFreeServerId.value
+            if (selectedFree != null && _freeServers.value.none { it.id == selectedFree }) {
+                val firstFree = _freeServers.value.firstOrNull()
+                if (firstFree != null) {
+                    selectFreeServer(firstFree.id)
+                } else {
+                    _selectedFreeServerId.value = null
+                    MmkvManager.clearTartarusFreeSelected()
+                }
+            }
             if (result == null) {
                 _panelSyncState.value = PanelSyncState.Failed
                 return@launch
@@ -1190,6 +1233,7 @@ class MainViewModel(
         reloadJob?.cancel()
         filterJob?.cancel()
         cancelAllPing()
+        TartarusOpenVpn.unregister(app)
         dataSource.close()
         super.onCleared()
     }

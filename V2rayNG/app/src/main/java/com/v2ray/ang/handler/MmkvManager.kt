@@ -54,6 +54,7 @@ object MmkvManager {
     private const val KEY_SUB_IDS = "SUB_IDS"
     private const val KEY_WEBDAV_CONFIG = "WEBDAV_CONFIG"
     private const val KEY_TARTARUS_FREE_SERVERS = "TARTARUS_FREE_SERVERS"
+    private const val KEY_TARTARUS_FREE_SELECTED = "TARTARUS_FREE_SELECTED"
 
     private val recoveryHandler = object : MMKVHandler {
         override fun onMMKVCRCCheckFail(mmapID: String) =
@@ -206,6 +207,26 @@ object MmkvManager {
      */
     fun decodeTartarusFreeServers(): String? {
         return mainStorage.decodeString(KEY_TARTARUS_FREE_SERVERS)
+    }
+
+    /**
+     * Tartarus Portal: remembers the selected FreeGate server (its panel
+     * `id`), so the FreeGate connect target survives a restart. The id —
+     * never an index — is the identity, matching the GUID rule the
+     * Xray servers use.
+     */
+    fun encodeTartarusFreeSelected(id: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_FREE_SELECTED, id)
+    }
+
+    /** Tartarus Portal: reads the selected FreeGate server id, or null. */
+    fun decodeTartarusFreeSelected(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_FREE_SELECTED)
+    }
+
+    /** Tartarus Portal: forgets the selected FreeGate server. */
+    fun clearTartarusFreeSelected() {
+        mainStorage.removeValueForKey(KEY_TARTARUS_FREE_SELECTED)
     }
 
     /**
