@@ -20,6 +20,12 @@ android {
         versionCode = 765
         versionName = (project.findProperty("pattngVersion") as? String)?.takeIf { it.isNotBlank() } ?: "2.4.5"
 
+        // Tartarus Portal: the ics-openvpn submodule declares the
+        // "implementation" and "ovpnimpl" flavor dimensions; match them
+        // here so the "skeleton" + "ovpn23" (OpenVPN 3 core) build is used.
+        missingDimensionStrategy("implementation", "skeleton")
+        missingDimensionStrategy("ovpnimpl", "ovpn23")
+
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         splits {
             abi {
@@ -174,6 +180,9 @@ android {
 dependencies {
     // Core Libraries
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
+
+    // Tartarus Portal: ics-openvpn submodule for the FreeGate tab (free VPN Gate servers).
+    implementation(project(":openvpn"))
 
     // AndroidX Core Libraries
     implementation(libs.androidx.core.ktx)

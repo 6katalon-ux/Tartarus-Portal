@@ -8,3 +8,6 @@
 	path = aether
 	url = https://github.com/patterniha/Aether.git
 	branch = main
+[submodule "V2rayNG/openvpn"]
+	path = V2rayNG/openvpn
+	url = https://codeberg.org/eduVPN/ics-openvpn.git

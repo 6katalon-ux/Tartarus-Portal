@@ -258,6 +258,24 @@
                 android:value="vpn" />
         </service>
 
+        <!-- Tartarus Portal: ics-openvpn service (free VPN Gate servers).
+             No android.net.VpnService intent-filter on purpose, so
+             VpnService.prepare() keeps resolving CoreVpnService. -->
+        <service
+            android:name="de.blinkt.openvpn.core.OpenVPNService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="OpenVPN tunnel for free VPN Gate servers" />
+        </service>
+        <activity
+            android:name="de.blinkt.openvpn.activities.DisconnectVPN"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".service.CoreProxyOnlyService"
             android:exported="false"

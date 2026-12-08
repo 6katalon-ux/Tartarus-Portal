@@ -99,10 +99,10 @@ object TartarusFreeGate {
             FreeGateCountryGroup(
                 country = list.firstOrNull()?.country?.takeIf { it.isNotBlank() } ?: code,
                 countryCode = code,
-                servers = list.sortedWith(compareBy(nullsLast()) { it.ping }),
+                servers = list.sortedBy { it.ping ?: Int.MAX_VALUE },
             )
         }.sortedWith(
-            compareBy(nullsLast()) { it.servers.firstOrNull()?.ping }
+            compareBy<FreeGateCountryGroup> { it.servers.firstOrNull()?.ping ?: Int.MAX_VALUE }
                 .thenBy { it.country },
         )
     }

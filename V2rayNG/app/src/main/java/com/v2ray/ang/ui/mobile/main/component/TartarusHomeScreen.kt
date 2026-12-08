@@ -28,9 +28,6 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -341,10 +338,14 @@ private fun TartarusBottomNav(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    NavigationBar(
-        modifier = modifier,
-        containerColor = Color.White,
-        tonalElevation = 0.dp
+    // Plain Row bottom nav (not Material3 NavigationBar): NavigationBarItem
+    // does not resolve against this project's Material3 setup, so the five
+    // tabs are plain weighted items with the same look.
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color.White),
+        horizontalArrangement = Arrangement.SpaceEvenly
     ) {
         TartarusNavItem(
             tab = TAB_SERVERS,
@@ -392,25 +393,27 @@ private fun TartarusNavItem(
     selectedTab: Int,
     onSelect: (Int) -> Unit
 ) {
-    NavigationBarItem(
-        selected = selectedTab == tab,
-        onClick = { onSelect(tab) },
-        icon = {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(24.dp)
-            )
-        },
-        label = { Text(text = stringResource(labelRes), fontSize = 12.sp) },
-        colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = TartarusNavy,
-            selectedTextColor = TartarusNavy,
-            unselectedIconColor = TartarusMuted,
-            unselectedTextColor = TartarusMuted,
-            indicatorColor = Color.Transparent
+    val selected = selectedTab == tab
+    val color = if (selected) TartarusNavy else TartarusMuted
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .weight(1f)
+            .clickable { onSelect(tab) }
+            .padding(vertical = 8.dp)
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+            tint = color
         )
-    )
+        Text(
+            text = stringResource(labelRes),
+            fontSize = 12.sp,
+            color = color
+        )
+    }
 }
 
 /**
