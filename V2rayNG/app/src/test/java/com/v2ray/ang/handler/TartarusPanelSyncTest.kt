@@ -1,0 +1,190 @@
+package com.v2ray.ang.handler
+
+import com.google.gson.JsonObject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * Unit tests for [TartarusPanelSync.premiumEntryToUri]: the admin panel's
+ * sing-box outbound JSON becomes a proxy URI the existing parsers read.
+ * All values here are synthetic test data, not real servers or credentials.
+ */
+class TartarusPanelSyncTest {
+
+    private fun vlessRealityEntry(): JsonObject {
+        val reality = JsonObject().apply {
+            addProperty("public_key", "test-public-key")
+            addProperty("short_id", "test-short-id")
+            addProperty("spider_x", "/test-spider-x")
+        }
+        val utls = JsonObject().apply {
+            addProperty("fingerprint", "chrome")
+        }
+        val tls = JsonObject().apply {
+            addProperty("enabled", true)
+            addProperty("server_name", "example.com")
+            add("utls", utls)
+            add("reality", reality)
+        }
+        val outbound = JsonObject().apply {
+            addProperty("type", "vless")
+            addProperty("server", "203.0.113.10")
+            addProperty("server_port", 443)
+            addProperty("uuid", "00000000-0000-0000-0000-000000000000")
+            addProperty("flow", "xtls-rprx-vision")
+            addProperty("encryption", "none")
+            add("tls", tls)
+        }
+        return JsonObject().apply {
+            addProperty("id", "test-1")
+            addProperty("name", "Test Server")
+            addProperty("type", "vless")
+            add("outbound", outbound)
+        }
+    }
+
+    @Test
+    fun vlessRealityOutboundBecomesAUriWithTheRealityParams() {
+        val uri = TartarusPanelSync.premiumEntryToUri(vlessRealityEntry())
+
+        assertTrue(uri != null, "a VLESS Reality outbound must convert")
+        assertTrue(uri!!.startsWith("vless://00000000-0000-0000-0000-000000000000@203.0.113.10:443?"))
+        assertTrue(uri.contains("encryption=none"))
+        assertTrue(uri.contains("security=reality"))
+        assertTrue(uri.contains("sni=example.com"))
+        assertTrue(uri.contains("fp=chrome"))
+        assertTrue(uri.contains("pbk=test-public-key"))
+        assertTrue(uri.contains("sid=test-short-id"))
+        // The spiderX path is URL-encoded, so the parser reads it back whole.
+        assertTrue(uri.contains("spx=%2Ftest-spider-x"))
+        assertTrue(uri.contains("flow=xtls-rprx-vision"))
+        assertTrue(uri.endsWith("#Test%20Server"))
+    }
+
+    @Test
+    fun vlessTlsWebsocketOutboundKeepsTransportAndTls() {
+        val headers = JsonObject().apply {
+            addProperty("Host", "example.org")
+        }
+        val transport = JsonObject().apply {
+            addProperty("type", "ws")
+            addProperty("path", "/ws-path")
+            add("headers", headers)
+        }
+        val tls = JsonObject().apply {
+            addProperty("enabled", true)
+            addProperty("server_name", "example.org")
+        }
+        val outbound = JsonObject().apply {
+            addProperty("type", "vless")
+            addProperty("server", "203.0.113.20")
+            addProperty("server_port", 8443)
+            addProperty("uuid", "11111111-1111-1111-1111-111111111111")
+            addProperty("encryption", "none")
+            add("tls", tls)
+            add("transport", transport)
+        }
+        val entry = JsonObject().apply {
+            addProperty("name", "WS Server")
+            addProperty("type", "vless")
+            add("outbound", outbound)
+        }
+
+        val uri = TartarusPanelSync.premiumEntryToUri(entry)
+
+        assertTrue(uri != null, "a VLESS TLS websocket outbound must convert")
+        assertTrue(uri!!.contains("security=tls"))
+        assertTrue(uri.contains("sni=example.org"))
+        assertTrue(uri.contains("type=ws"))
+        assertTrue(uri.contains("host=example.org"))
+        assertTrue(uri.contains("path=%2Fws-path"))
+    }
+
+    @Test
+    fun entryWithoutAServerDoesNotConvert() {
+        val outbound = JsonObject().apply {
+            addProperty("type", "vless")
+            addProperty("uuid", "00000000-0000-0000-0000-000000000000")
+        }
+        val entry = JsonObject().apply {
+            addProperty("name", "No Server")
+            addProperty("type", "vless")
+            add("outbound", outbound)
+        }
+
+        assertNull(TartarusPanelSync.premiumEntryToUri(entry))
+    }
+
+    @Test
+    fun unknownOutboundTypeDoesNotConvert() {
+        val outbound = JsonObject().apply {
+            addProperty("type", "wireguard")
+            addProperty("server", "203.0.113.30")
+            addProperty("server_port", 51820)
+        }
+        val entry = JsonObject().apply {
+            addProperty("name", "WG Server")
+            addProperty("type", "wireguard")
+            add("outbound", outbound)
+        }
+
+        assertNull(TartarusPanelSync.premiumEntryToUri(entry))
+    }
+
+    @Test
+    fun entryWithUriIsUsedVerbatim() {
+        // The panel serves the exact pasted URI; the app must import it
+        // as-is, never rebuild it from the outbound. The outbound here
+        // deliberately disagrees with the URI (different server) so a
+        // rebuild would be caught.
+        val outbound = JsonObject().apply {
+            addProperty("type", "vless")
+            addProperty("server", "203.0.113.99")
+            addProperty("server_port", 443)
+            addProperty("uuid", "00000000-0000-0000-0000-000000000000")
+            addProperty("encryption", "none")
+        }
+        val uri = "vless://00000000-0000-0000-0000-000000000000@203.0.113.10:19328" +
+            "?security=reality&encryption=mlkem768x25519plus.native.0rtt.testkey" +
+            "&pbk=test-public-key&sid=test-short-id&spx=%2Ftest-spider-x" +
+            "&sni=test.example.com&fp=chrome&type=tcp#Test%20Sweden"
+        val entry = JsonObject().apply {
+            addProperty("id", "test-uri")
+            addProperty("name", "Test Sweden")
+            addProperty("type", "vless")
+            addProperty("uri", uri)
+            add("outbound", outbound)
+        }
+
+        assertEquals(uri, TartarusPanelSync.premiumEntryToUriLine(entry))
+    }
+
+    @Test
+    fun entryWithoutUriFallsBackToLegacyConversion() {
+        // Raw sing-box JSON entries have no URI; the legacy conversion is
+        // the only path for them.
+        val uri = TartarusPanelSync.premiumEntryToUriLine(vlessRealityEntry())
+        assertTrue(uri != null, "a VLESS Reality outbound without uri must still convert")
+        assertTrue(uri!!.startsWith("vless://00000000-0000-0000-0000-000000000000@203.0.113.10:443?"))
+        assertTrue(uri.contains("security=reality"))
+        assertTrue(uri.contains("spx=%2Ftest-spider-x"))
+    }
+
+    @Test
+    fun entryWithBlankUriFallsBackToLegacyConversion() {
+        val entry = vlessRealityEntry()
+        entry.addProperty("uri", "   ")
+        val uri = TartarusPanelSync.premiumEntryToUriLine(entry)
+        assertTrue(uri != null, "a blank uri must fall back to the legacy conversion")
+        assertTrue(uri!!.contains("security=reality"))
+    }
+
+    @Test
+    fun panelGroupIdIsStable() {
+        // The Servers tab and the Custom tab address the panel group by this
+        // id; it must not drift.
+        assertEquals("tartarus-panel", TartarusPanelSync.PANEL_GROUP_ID)
+    }
+}
