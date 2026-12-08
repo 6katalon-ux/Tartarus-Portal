@@ -38,5 +38,7 @@ project(":openvpn").projectDir = File(settingsDir, "openvpn/main")
 // Use our adapted build file (gradle/openvpn-build.gradle.kts) instead of
 // the submodule's own: upstream sets targetSdk in a library (removed in
 // AGP 9) and uses deprecated kotlinOptions.jvmTarget. The submodule itself
-// stays pristine at the pinned commit.
-project(":openvpn").buildFile = File(settingsDir, "gradle/openvpn-build.gradle.kts")
+// stays pristine at the pinned commit. NOTE: ProjectDescriptor.buildFile is
+// a read-only val, so this cannot be pointed at here — the workflow copies
+// gradle/openvpn-build.gradle.kts over openvpn/main/build.gradle.kts right
+// after checkout (step "Use adapted OpenVPN build file"), before Gradle runs.

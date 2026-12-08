@@ -33,6 +33,14 @@ jobs:
         fetch-depth: '0'
         persist-credentials: false
 
+    - name: Use adapted OpenVPN build file
+      # The ics-openvpn submodule's own build file sets targetSdk in a
+      # library (removed in AGP 9) and uses deprecated kotlinOptions.jvmTarget.
+      # Our adapted copy (V2rayNG/gradle/openvpn-build.gradle.kts) fixes both.
+      # The submodule stays pristine at its pinned commit; only the CI working
+      # copy is patched, before Gradle runs.
+      run: cp V2rayNG/gradle/openvpn-build.gradle.kts V2rayNG/openvpn/main/build.gradle.kts
+
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:
