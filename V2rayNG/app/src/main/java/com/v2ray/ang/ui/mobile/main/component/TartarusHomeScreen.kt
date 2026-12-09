@@ -69,8 +69,8 @@ import java.util.Locale
 // Tartarus Portal (Design 3, the mockup Matin picked): a deep navy header
 // with the white wordmark + shield only (the status line moved next to
 // the connect button), a clean WHITE body with simple server rows
-// (v2rayNG's Config screen style, ping in yellow at the far right of
-// each row), a round floating connect button like stock v2rayNG/PattNG
+// (v2rayNG's Config screen style, ping at the far right of each row:
+// green up to 230 ms, red above it), a round floating connect button like stock v2rayNG/PattNG
 // (a grey-blue circle at the bottom-right, play triangle / stop square
 // — NOT a big round button in the middle) with the connection status
 // pill beside it, and a standard Android bottom navigation bar.
@@ -80,7 +80,6 @@ private val TartarusMuted = Color(0xFF6B7280)
 private val TartarusDivider = Color(0xFFE5E7EB)
 private val TartarusOrange = Color(0xFFC77414)
 private val TartarusGreen = Color(0xFF1E9E4A)
-private val TartarusPing = Color(0xFFE6A817)
 private val TartarusFab = Color(0xFF7C8DA6)
 private val TartarusSelectedBg = Color(0xFFEFF4FB)
 private val TartarusSearchBg = Color(0xFFF3F4F6)
@@ -124,7 +123,8 @@ private const val TAB_SETTINGS = 4
  * button shows the live state: Xray status + selected server + ping,
  * or the OpenVPN state while FreeGate is the active engine. Each Xray
  * tab also has a Test action that runs the stock delay test and shows
- * the latency in ms (yellow, at the far right of each row).
+ * the latency in ms (green up to 230 ms, red above it, at the far
+ * right of each row).
  *
  * This screen only reads [MainViewModel] state and dispatches the same
  * [MainAction]s the stock main screen uses; the VPN/core path is
@@ -1057,7 +1057,9 @@ private fun TartarusServerRow(
                         if (pingText.isNotEmpty()) {
                             Text(
                                 text = pingText,
-                                color = TartarusPing,
+                                // Matin's call: green up to 230 ms, red
+                                // above it (no yellow — it reads badly).
+                                color = if (row.testDelayMillis > 230) TartarusAlert else TartarusGreen,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1171,7 +1173,9 @@ private fun TartarusFreeServerRow(
                         if (pingText.isNotEmpty()) {
                             Text(
                                 text = pingText,
-                                color = TartarusPing,
+                                // Matin's call: green up to 230 ms, red
+                                // above it (no yellow — it reads badly).
+                                color = if ((server.ping ?: 0) > 230) TartarusAlert else TartarusGreen,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
