@@ -1233,7 +1233,11 @@ class MainViewModel(
         reloadJob?.cancel()
         filterJob?.cancel()
         cancelAllPing()
-        TartarusOpenVpn.unregister(app)
+        // Use the plain Application from AndroidViewModel, NOT the `app`
+        // (AngApplication) lazy property: in a unit test the Application is
+        // a plain mock, and touching `app` here throws ClassCastException
+        // when the screen closes (MainViewModelServersChangedTest).
+        TartarusOpenVpn.unregister(getApplication())
         dataSource.close()
         super.onCleared()
     }
