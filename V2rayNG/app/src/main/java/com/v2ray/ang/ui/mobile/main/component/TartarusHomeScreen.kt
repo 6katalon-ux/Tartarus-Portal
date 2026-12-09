@@ -81,7 +81,7 @@ private val TartarusDivider = Color(0xFFE5E7EB)
 private val TartarusOrange = Color(0xFFC77414)
 private val TartarusGreen = Color(0xFF1E9E4A)
 private val TartarusFab = Color(0xFF7C8DA6)
-private val TartarusSelectedBg = Color(0xFFEFF4FB)
+private val TartarusSelectedBg = Color(0xFFFFF3D6)
 private val TartarusSearchBg = Color(0xFFF3F4F6)
 private val TartarusSectionBg = Color(0xFFF3F4F6)
 private val TartarusAlert = Color(0xFFB3261E)
@@ -501,11 +501,12 @@ private fun RowScope.TartarusNavItem(
 }
 
 /**
- * Servers tab: the panel server list in white rows. Tapping a row
- * SELECTS that server (the connect target); the pencil icon opens the
- * stock profile editor; the share icon copies the server link. Test
- * runs the stock delay test on this tab's servers and shows the
- * latency in ms on each row.
+ * Servers tab: the panel (premium) server list in white rows. Tapping a
+ * row SELECTS that server (the connect target) — nothing more: premium
+ * servers are private, so their address and protocol are never shown
+ * and there is no edit or share button (sharing would leak the
+ * config). Test runs the stock delay test on this tab's servers and
+ * shows the latency in ms on each row.
  */
 @Composable
 private fun TartarusServersTab(
@@ -588,8 +589,8 @@ private fun TartarusServersTab(
                         row = row,
                         isSelected = row.guid == selectedGuid,
                         onSelect = { guid -> onAction(MainAction.SelectServer(guid)) },
-                        onEdit = { guid, profile -> onAction(MainAction.EditServer(guid, profile)) },
-                        onShare = { guid -> onAction(MainAction.ShareClipboard(guid)) }
+                        // Premium servers are private: no edit, no share.
+                        isPrivate = true
                     )
                 }
             }
@@ -1039,13 +1040,26 @@ private fun TartarusMasqueTab() {
  * stock flow deletes only after a confirm dialog, which this screen
  * does not build — and panel servers are managed by the panel anyway.
  */
+/**
+ * A server row: name, then the address/description and the protocol +
+ * ping. Tapping SELECTS it as the connect target; the pencil icon opens
+ * the stock profile editor; the share icon copies the server link.
+ * The selected row is unmistakable: a warm gold background plus a gold
+ * check at the far right.
+ *
+ * [isPrivate] is for the panel (premium) servers: the user picks one,
+ * but the address and protocol are never shown and the row cannot be
+ * edited or shared (sharing would leak the config). Custom servers
+ * keep the full detail + edit + share.
+ */
 @Composable
 private fun TartarusServerRow(
     row: ServerRowUiModel,
     isSelected: Boolean,
     onSelect: ((String) -> Unit)?,
     onEdit: ((String, ProfileItem) -> Unit)? = null,
-    onShare: ((String) -> Unit)? = null
+    onShare: ((String) -> Unit)? = null,
+    isPrivate: Boolean = false
 ) {
     val pingText = if (row.testDelayMillis == 0L) {
         ""
@@ -1079,7 +1093,7 @@ private fun TartarusServerRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (row.statistics.isNotBlank()) {
+                if (!isPrivate && row.statistics.isNotBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = row.statistics,
@@ -1092,14 +1106,18 @@ private fun TartarusServerRow(
                 if (row.typeDescription.isNotBlank() || pingText.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = row.typeDescription,
-                            color = TartarusOrange,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (!isPrivate) {
+                            Text(
+                                text = row.typeDescription,
+                                color = TartarusOrange,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                         if (pingText.isNotEmpty()) {
                             Text(
                                 text = pingText,
@@ -1113,7 +1131,7 @@ private fun TartarusServerRow(
                     }
                 }
             }
-            if (onShare != null) {
+            if (!isPrivate && onShare != null) {
                 IconButton(
                     onClick = { onShare(row.guid) },
                     modifier = Modifier.size(36.dp)
@@ -1126,7 +1144,7 @@ private fun TartarusServerRow(
                     )
                 }
             }
-            if (onEdit != null) {
+            if (!isPrivate && onEdit != null) {
                 IconButton(
                     onClick = { onEdit(row.guid, row.profile) },
                     modifier = Modifier.size(36.dp)
@@ -1138,6 +1156,18 @@ private fun TartarusServerRow(
                         modifier = Modifier.size(22.dp)
                     )
                 }
+            }
+            if (isSelected) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_fab_check),
+                    // Decorative: the gold background already marks the
+                    // selection, and the pill names the selected server.
+                    contentDescription = null,
+                    tint = TartarusOrange,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .padding(7.dp)
+                )
             }
         }
         HorizontalDivider(color = TartarusDivider, thickness = 1.dp)
@@ -1234,6 +1264,18 @@ private fun TartarusFreeServerRow(
                         }
                     }
                 }
+            }
+            if (isSelected) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_fab_check),
+                    // Decorative: the gold background already marks the
+                    // selection.
+                    contentDescription = null,
+                    tint = TartarusOrange,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .padding(7.dp)
+                )
             }
         }
         HorizontalDivider(color = TartarusDivider, thickness = 1.dp)

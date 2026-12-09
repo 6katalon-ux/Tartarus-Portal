@@ -75,12 +75,26 @@ object TartarusPanelSync {
         val ovpnBase64: String? = null,
     )
 
+    /**
+     * App remote-config, as the admin panel serves it in /api/config
+     * `app_config`: links Matin sets in the panel (Telegram channel,
+     * support URL) that the app picks up on its next refresh — no app
+     * update needed to change them. Empty until he sets them. Field
+     * names are snake_case to match the panel JSON (plain Gson, no
+     * naming policy), like `warp_enabled` above.
+     */
+    data class TartarusAppConfig(
+        val telegram_channel: String = "",
+        val support_url: String = "",
+    )
+
     /** The /api/config shape — only the fields the app needs. */
     private class PanelConfig {
         var version: Int = 0
         var warp_enabled: Boolean = false
         var free: List<JsonObject>? = null
         var premium: List<JsonObject>? = null
+        var app_config: TartarusAppConfig? = null
     }
 
     /**
@@ -151,6 +165,13 @@ object TartarusPanelSync {
             val freeList = config.free.orEmpty()
             MmkvManager.encodeTartarusFreeServers(JsonUtil.toJson(freeList))
 
+            // App remote-config: cache it so Settings can use the panel's
+            // links offline and without an app update. Only overwrite when
+            // the panel sent one; an absent block leaves the last value.
+            config.app_config?.let {
+                MmkvManager.encodeTartarusAppConfig(JsonUtil.toJson(it))
+            }
+
             PanelSyncResult(premiumImported = imported, freeCount = freeList.size)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "TartarusPanelSync: panel refresh failed", e)
@@ -162,6 +183,28 @@ object TartarusPanelSync {
     fun cachedFreeServers(): List<FreeServer> {
         val json = MmkvManager.decodeTartarusFreeServers() ?: return emptyList()
         return parseFreeServers(json)
+    }
+
+    /**
+     * The app remote-config cached on device (from the last successful
+     * fetch): the panel's links, e.g. the Telegram channel. Empty values
+     * until Matin sets them in the admin panel. Settings and About read
+     * this at tap time, so a panel change applies on the next refresh
+     * with no app update.
+     */
+    fun cachedAppConfig(): TartarusAppConfig {
+        val json = MmkvManager.decodeTartarusAppConfig() ?: return TartarusAppConfig()
+        return parseAppConfig(json)
+    }
+
+    /**
+     * Parses a cached `app_config` JSON object into [TartarusAppConfig].
+     * Pure, so unit tests can cover it without storage. Missing or
+     * malformed input yields the empty default. Internal for unit tests.
+     */
+    internal fun parseAppConfig(json: String): TartarusAppConfig {
+        return JsonUtil.fromJsonSafe(json, TartarusAppConfig::class.java)
+            ?: TartarusAppConfig()
     }
 
     /**

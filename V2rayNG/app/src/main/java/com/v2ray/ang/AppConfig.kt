@@ -166,7 +166,15 @@ object AppConfig {
     const val APP_WIKI_MODE = "$APP_URL/wiki/Mode"
     const val APP_PRIVACY_POLICY = "$GITHUB_RAW_URL/2dust/v2rayNG/master/CR.md"
     const val APP_PROMOTION_URL = "aHR0cHM6Ly85LjIzNDQ1Ni54eXovYWJjLmh0bWw="
-    const val TG_CHANNEL_URL = "https://t.me/patt_channel_x"
+    /**
+     * Tartarus Portal: the Telegram channel is set from the admin panel
+     * (remote config, `app_config.telegram_channel`) and read at tap
+     * time — there is no hardcoded channel any more. Empty until Matin
+     * sets it in the panel; callers must fall back to the panel value
+     * and do nothing when both are blank. (Was Paterniha's channel;
+     * removed in the Tartarus rebrand.)
+     */
+    const val TG_CHANNEL_URL = ""
 
     /** PattNG: the wallets the Donate dialog lists, network and address; an address is copied exactly as written here. */
     val DONATION_WALLETS = listOf(

@@ -240,4 +240,25 @@ class TartarusPanelSyncTest {
         val bad = server.copy(ovpnBase64 = "not-valid-base64!!!")
         assertNull(TartarusPanelSync.freeServerRemote(bad))
     }
+
+    @Test
+    fun parseAppConfigReadsPanelLinks() {
+        // The admin panel's app_config (snake_case JSON) becomes the
+        // remote-config the app uses for its Telegram channel link.
+        val cfg = TartarusPanelSync.parseAppConfig(
+            """{"telegram_channel":"https://t.me/example","support_url":"https://t.me/support"}"""
+        )
+        assertEquals("https://t.me/example", cfg.telegram_channel)
+        assertEquals("https://t.me/support", cfg.support_url)
+    }
+
+    @Test
+    fun parseAppConfigDefaultsToEmpty() {
+        val empty = TartarusPanelSync.parseAppConfig("{}")
+        assertEquals("", empty.telegram_channel)
+        assertEquals("", empty.support_url)
+        val bad = TartarusPanelSync.parseAppConfig("not json")
+        assertEquals("", bad.telegram_channel)
+        assertEquals("", bad.support_url)
+    }
 }

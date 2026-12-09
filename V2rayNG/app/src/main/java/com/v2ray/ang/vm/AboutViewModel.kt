@@ -5,6 +5,7 @@ import android.content.Context
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.core.CoreNativeManager
+import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.util.Utils
 
 class AboutViewModel(application: Application) : BaseViewModel(application) {
@@ -30,7 +31,12 @@ class AboutViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun openTelegramChannelUrl(context: Context) {
-        Utils.openUri(context, AppConfig.TG_CHANNEL_URL)
+        // Tartarus Portal: the channel comes from the admin panel
+        // (remote config); the hardcoded fallback is empty. Nothing
+        // opens until Matin sets it in the panel.
+        val url = TartarusPanelSync.cachedAppConfig().telegram_channel
+            .ifBlank { AppConfig.TG_CHANNEL_URL }
+        if (url.isNotBlank()) Utils.openUri(context, url)
     }
 
     fun openPrivacyPolicyUrl(context: Context) {

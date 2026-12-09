@@ -204,7 +204,14 @@ open class MainActivity : HelperBaseComponentActivity() {
             MainDestination.BackupRestore -> Intent(this, BackupActivity::class.java)
             MainDestination.About -> Intent(this, AboutActivity::class.java)
             MainDestination.TelegramChannel -> {
-                Utils.openUri(this, AppConfig.TG_CHANNEL_URL)
+                // Tartarus Portal: the channel comes from the admin
+                // panel (remote config) so Matin can change it without
+                // an app update; the hardcoded fallback is empty (see
+                // AppConfig.TG_CHANNEL_URL). Nothing opens until he
+                // sets it in the panel.
+                val url = TartarusPanelSync.cachedAppConfig().telegram_channel
+                    .ifBlank { AppConfig.TG_CHANNEL_URL }
+                if (url.isNotBlank()) Utils.openUri(this, url)
                 return
             }
         }

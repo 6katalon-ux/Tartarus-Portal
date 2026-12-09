@@ -55,6 +55,7 @@ object MmkvManager {
     private const val KEY_WEBDAV_CONFIG = "WEBDAV_CONFIG"
     private const val KEY_TARTARUS_FREE_SERVERS = "TARTARUS_FREE_SERVERS"
     private const val KEY_TARTARUS_FREE_SELECTED = "TARTARUS_FREE_SELECTED"
+    private const val KEY_TARTARUS_APP_CONFIG = "TARTARUS_APP_CONFIG"
 
     private val recoveryHandler = object : MMKVHandler {
         override fun onMMKVCRCCheckFail(mmapID: String) =
@@ -227,6 +228,21 @@ object MmkvManager {
     /** Tartarus Portal: forgets the selected FreeGate server. */
     fun clearTartarusFreeSelected() {
         mainStorage.removeValueForKey(KEY_TARTARUS_FREE_SELECTED)
+    }
+
+    /**
+     * Tartarus Portal: caches the app remote-config (as JSON) that the
+     * admin panel returned — links the admin sets in the panel, e.g. the
+     * Telegram channel — so Settings can use them offline and without an
+     * app update. Empty until Matin sets them in the panel.
+     */
+    fun encodeTartarusAppConfig(json: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_APP_CONFIG, json)
+    }
+
+    /** Tartarus Portal: reads the cached app remote-config JSON, or null. */
+    fun decodeTartarusAppConfig(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_APP_CONFIG)
     }
 
     /**
