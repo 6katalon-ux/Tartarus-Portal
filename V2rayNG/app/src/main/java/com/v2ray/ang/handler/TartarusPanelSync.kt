@@ -8,9 +8,14 @@ import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
+import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Tartarus Portal: fetches the server list from the Phantom VPN admin panel and
@@ -408,4 +413,55 @@ object TartarusPanelSync {
 
     /** URL-encodes a userinfo value (uuid / password). */
     private fun encodeUserInfo(value: String): String = encode(value)
+
+    // ---- device-side ping for FreeGate servers ----
+
+    /**
+     * Measures a FreeGate server's latency FROM THIS DEVICE (not from the
+     * panel/worker): a TCP connect to the server's OpenVPN endpoint taken
+     * from its own .ovpn config. The panel's `ping` comes from VPN Gate's
+     * feed, measured on their network — it says nothing about Matin's
+     * latency from Iran, so the FreeGate tab shows this measurement
+     * instead whenever one exists.
+     *
+     * A refused connect still counts: the host answered with a RST, which
+     * took about one RTT. A timeout (no answer at all) returns null.
+     * Runs on [Dispatchers.IO]; never throws.
+     */
+    suspend fun measureFreeServerPing(server: FreeServer, timeoutMs: Int = 3000): Long? {
+        val (host, port) = freeServerRemote(server) ?: return null
+        return try {
+            withContext(Dispatchers.IO) {
+                val start = System.nanoTime()
+                try {
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress(host, port), timeoutMs)
+                    }
+                } catch (e: ConnectException) {
+                    // Refused: the host answered with a RST — that round
+                    // trip is still a valid latency measurement.
+                }
+                (System.nanoTime() - start) / 1_000_000
+            }
+        } catch (e: Exception) {
+            LogUtil.d("TartarusPanelSync", "TCP ping failed for ${server.id}: ${e.message}")
+            null
+        }
+    }
+
+    /** The OpenVPN endpoint (host, port) from a FreeGate server's .ovpn.
+     * Internal for unit tests: the device ping depends on this parse. */
+    internal fun freeServerRemote(server: FreeServer): Pair<String, Int>? {
+        val b64 = server.ovpnBase64 ?: return null
+        val config = try {
+            String(Base64.getDecoder().decode(b64.replace("\\s".toRegex(), "")), StandardCharsets.UTF_8)
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        // The first `remote <host> <port>` line is the OpenVPN endpoint.
+        val match = Regex("^remote\\s+(\\S+)\\s+(\\d+)", RegexOption.MULTILINE).find(config)
+            ?: return null
+        val port = match.groupValues[2].toIntOrNull() ?: return null
+        return match.groupValues[1] to port
+    }
 }

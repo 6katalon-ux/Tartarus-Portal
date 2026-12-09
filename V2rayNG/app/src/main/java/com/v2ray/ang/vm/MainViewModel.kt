@@ -45,6 +45,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -158,6 +160,51 @@ class MainViewModel(
     fun selectFreeServer(id: String) {
         _selectedFreeServerId.value = id
         MmkvManager.encodeTartarusFreeSelected(id)
+    }
+
+    /**
+     * Tartarus Portal: device-measured ping (ms) per FreeGate server id.
+     * The panel's `ping` comes from VPN Gate's feed, measured on their
+     * network — it says nothing about latency from Matin's phone, so the
+     * FreeGate tab shows this measurement whenever one exists. Empty
+     * until a test runs; a failed test leaves the panel ping in place.
+     */
+    private val _freeServerDevicePing = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val freeServerDevicePing: StateFlow<Map<String, Long>> = _freeServerDevicePing.asStateFlow()
+
+    /** Tartarus Portal: measures one FreeGate server's ping from this device. */
+    fun testFreeServerPing(id: String) {
+        val server = _freeServers.value.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch(ioDispatcher) {
+            val ms = TartarusPanelSync.measureFreeServerPing(server)
+            if (ms != null) {
+                _freeServerDevicePing.value = _freeServerDevicePing.value + (id to ms)
+            }
+        }
+    }
+
+    /**
+     * Tartarus Portal: measures every FreeGate server's ping from this
+     * device, a few at a time so a hundred servers do not open a hundred
+     * sockets at once. A previous run is cancelled when a new one starts.
+     */
+    private var freePingJob: Job? = null
+    fun testAllFreeServers() {
+        freePingJob?.cancel()
+        freePingJob = viewModelScope.launch(ioDispatcher) {
+            val servers = _freeServers.value
+            // Four at a time: fast enough to fill the list, gentle enough
+            // not to trip the device's socket limits.
+            servers.chunked(4).forEach { batch ->
+                val results = batch.map { server ->
+                    async { server.id to TartarusPanelSync.measureFreeServerPing(server) }
+                }.awaitAll()
+                val measured = results.mapNotNull { (id, ms) -> ms?.let { id to it } }.toMap()
+                if (measured.isNotEmpty()) {
+                    _freeServerDevicePing.value = _freeServerDevicePing.value + measured
+                }
+            }
+        }
     }
 
     // ---------- Keyword filtering ----------

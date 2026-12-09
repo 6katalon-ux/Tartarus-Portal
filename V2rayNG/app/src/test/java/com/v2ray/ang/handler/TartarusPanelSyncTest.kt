@@ -213,4 +213,31 @@ class TartarusPanelSyncTest {
         assertTrue(TartarusPanelSync.parseFreeServers("not json").isEmpty())
         assertTrue(TartarusPanelSync.parseFreeServers("[]").isEmpty())
     }
+
+    @Test
+    fun freeServerRemoteReadsFirstRemoteLine() {
+        // The device ping connects to the .ovpn's `remote` endpoint.
+        // Synthetic config, not a real server.
+        val ovpn = java.util.Base64.getEncoder().encodeToString(
+            "client\ndev tun\nproto tcp\nremote 203.0.113.10 443\nremote 198.51.100.20 443\n".toByteArray()
+        )
+        val server = TartarusPanelSync.FreeServer(
+            id = "vg-203-0-113-10", name = "Test", country = "Testland",
+            countryCode = "TL", ping = 100, score = 1, proto = "tcp",
+            ovpnBase64 = ovpn,
+        )
+        assertEquals("203.0.113.10" to 443, TartarusPanelSync.freeServerRemote(server))
+    }
+
+    @Test
+    fun freeServerRemoteReturnsNullWithoutConfig() {
+        val server = TartarusPanelSync.FreeServer(
+            id = "vg-none", name = "Test", country = "Testland",
+            countryCode = "TL", ping = null, score = null, proto = null,
+            ovpnBase64 = null,
+        )
+        assertNull(TartarusPanelSync.freeServerRemote(server))
+        val bad = server.copy(ovpnBase64 = "not-valid-base64!!!")
+        assertNull(TartarusPanelSync.freeServerRemote(bad))
+    }
 }

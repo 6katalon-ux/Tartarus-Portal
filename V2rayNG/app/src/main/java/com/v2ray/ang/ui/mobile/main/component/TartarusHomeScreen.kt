@@ -121,10 +121,14 @@ private const val TAB_SETTINGS = 4
  * target); the pencil icon opens the stock profile editor; the share
  * icon copies the server link. The status pill next to the connect
  * button shows the live state: Xray status + selected server + ping,
- * or the OpenVPN state while FreeGate is the active engine. Each Xray
- * tab also has a Test action that runs the stock delay test and shows
- * the latency in ms (green up to 230 ms, red above it, at the far
- * right of each row).
+ * or the OpenVPN state while FreeGate is the active engine. Tapping
+ * the pill checks the connection (pings the selected server). Each
+ * Xray tab also has a Test action that runs the stock delay test and
+ * shows the latency in ms (green up to 230 ms, red above it, at the
+ * far right of each row). The FreeGate tab has its own Test action
+ * that measures every free server's ping FROM THIS DEVICE (a TCP
+ * connect to each server's own endpoint) — the panel's ping comes from
+ * VPN Gate's feed and says nothing about latency from Matin's phone.
  *
  * This screen only reads [MainViewModel] state and dispatches the same
  * [MainAction]s the stock main screen uses; the VPN/core path is
@@ -147,6 +151,7 @@ fun TartarusHomeScreen(
     }
     val customState by customStateFlow.collectAsStateWithLifecycle()
     val freeServers by mainViewModel.freeServers.collectAsStateWithLifecycle()
+    val freeServerDevicePing by mainViewModel.freeServerDevicePing.collectAsStateWithLifecycle()
     val panelSyncState by mainViewModel.panelSyncState.collectAsStateWithLifecycle()
     val openVpnState by mainViewModel.openVpnState.collectAsStateWithLifecycle()
     val selectedFreeServerId by mainViewModel.selectedFreeServerId.collectAsStateWithLifecycle()
@@ -212,8 +217,10 @@ fun TartarusHomeScreen(
                     freeServers = freeServers,
                     selectedId = selectedFreeServerId,
                     panelSyncState = panelSyncState,
+                    devicePing = freeServerDevicePing,
                     onSelect = { id -> mainViewModel.selectFreeServer(id) },
-                    onRefresh = { mainViewModel.refreshPanelServers() }
+                    onRefresh = { mainViewModel.refreshPanelServers() },
+                    onTest = { mainViewModel.testAllFreeServers() }
                 )
                 TAB_MASQUE -> TartarusMasqueTab()
                 TAB_CUSTOM -> TartarusCustomTab(
@@ -250,6 +257,16 @@ fun TartarusHomeScreen(
                 TartarusStatusPill(
                     statusText = statusText,
                     isRunning = isAnyRunning,
+                    onClick = {
+                        // "Tap to check connection": ping the selected
+                        // server. FreeGate servers get the device TCP
+                        // ping; Xray servers get the stock delay test.
+                        if (selectedTab == TAB_FREEGATE) {
+                            selectedFreeServerId?.let { mainViewModel.testFreeServerPing(it) }
+                        } else {
+                            onAction(MainAction.TestCurrentServer)
+                        }
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 TartarusFab(
@@ -320,18 +337,23 @@ private fun TartarusNavyHeader(
 /**
  * The connection status next to the connect button (Matin's call): a
  * dark pill with the live state — dot + status + server + ping — so
- * the ping is visible and never truncated away in the header.
+ * the ping is visible and never truncated away in the header. Tapping
+ * it checks the connection: it runs the ping test on the selected
+ * server (the stock delay test for Xray servers, the device TCP ping
+ * for a FreeGate server).
  */
 @Composable
 private fun TartarusStatusPill(
     statusText: String,
     isRunning: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .background(TartarusNavy)
+            .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -579,8 +601,10 @@ private fun TartarusFreeGateTab(
     freeServers: List<TartarusPanelSync.FreeServer>,
     selectedId: String?,
     panelSyncState: PanelSyncState,
+    devicePing: Map<String, Long>,
     onSelect: (String) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onTest: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     // -1 = all regions; otherwise the FreeGateRegion ordinal.
@@ -651,6 +675,19 @@ private fun TartarusFreeGateTab(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
+            // Test measures every FreeGate server's ping FROM THIS DEVICE
+            // (a TCP connect to each server's own endpoint) — the panel's
+            // ping comes from VPN Gate's feed and says nothing about
+            // latency from Matin's phone.
+            Text(
+                text = stringResource(R.string.tartarus_test),
+                color = TartarusNavy,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clickable(onClick = onTest)
+                    .padding(end = 16.dp)
+            )
             if (panelSyncState == PanelSyncState.Refreshing) {
                 Text(
                     text = stringResource(R.string.tartarus_panel_refreshing),
@@ -707,6 +744,7 @@ private fun TartarusFreeGateTab(
                         TartarusFreeServerRow(
                             server = server,
                             isSelected = server.id == selectedId,
+                            devicePingMs = devicePing[server.id],
                             onSelect = onSelect
                         )
                     }
@@ -1100,17 +1138,23 @@ private fun TartarusServerRow(
 
 /**
  * A free VPN Gate server row: flag, name, country • OpenVPN transport,
- * then the score in orange with the ping in green on the right. Tapping
- * SELECTS it as the OpenVPN connect target; there is no editor.
+ * then the score in orange with the ping on the right. The ping is the
+ * device-measured one when a test ran (green up to 230 ms, red above),
+ * otherwise the panel's ping from VPN Gate's feed. Tapping SELECTS it
+ * as the OpenVPN connect target; there is no editor.
  */
 @Composable
 private fun TartarusFreeServerRow(
     server: TartarusPanelSync.FreeServer,
     isSelected: Boolean,
+    devicePingMs: Long?,
     onSelect: (String) -> Unit
 ) {
-    val pingText = server.ping?.let {
-        stringResource(R.string.server_test_delay_value, it.toLong())
+    // Device-measured ping wins over the panel ping: the panel's value
+    // comes from VPN Gate's feed (their network), not Matin's phone.
+    val pingMs = devicePingMs ?: server.ping?.toLong()
+    val pingText = pingMs?.let {
+        stringResource(R.string.server_test_delay_value, it)
     }.orEmpty()
     val scoreText = server.score?.let {
         stringResource(R.string.tartarus_freegate_score, it)
@@ -1175,7 +1219,7 @@ private fun TartarusFreeServerRow(
                                 text = pingText,
                                 // Matin's call: green up to 230 ms, red
                                 // above it (no yellow — it reads badly).
-                                color = if ((server.ping ?: 0) > 230) TartarusAlert else TartarusGreen,
+                                color = if ((pingMs ?: 0) > 230) TartarusAlert else TartarusGreen,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
