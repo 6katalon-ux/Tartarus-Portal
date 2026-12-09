@@ -9,6 +9,9 @@ on:
   push:
     branches:
       - master
+      # my-releases is the working branch the private repo builds from;
+      # a push there starts a build, so no manual dispatch is needed.
+      - my-releases
 
 permissions:
   contents: read
