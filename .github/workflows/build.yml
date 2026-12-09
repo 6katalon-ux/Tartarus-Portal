@@ -207,6 +207,19 @@ jobs:
         # replaces the signed assembleRelease until the keystore secrets are added.
         ./gradlew :app:testPlaystoreDebugUnitTest
         ./gradlew assembleDebug
+
+    # When the unit tests fail, the console log only names the test and the
+    # exception; the full stack trace lives in the JUnit XML on the runner.
+    # Upload it (and the HTML report) so a failure can be diagnosed without
+    # re-running blind. Runs only on failure; harmless on success.
+    - name: Upload unit-test results on failure
+      uses: actions/upload-artifact@v7
+      if: ${{ failure() }}
+      with:
+        name: unit-test-results
+        path: |
+          ${{ github.workspace }}/V2rayNG/app/build/test-results/testPlaystoreDebugUnitTest/
+          ${{ github.workspace }}/V2rayNG/app/build/reports/tests/testPlaystoreDebugUnitTest/
     
     - name: Check the native libraries in the APKs
       run: |
