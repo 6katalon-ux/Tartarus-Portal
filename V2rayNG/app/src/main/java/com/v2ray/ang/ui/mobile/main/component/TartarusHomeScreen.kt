@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FloatingActionButton
@@ -33,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,17 +67,20 @@ import com.v2ray.ang.vm.PanelSyncState
 import java.util.Locale
 
 // Tartarus Portal (Design 3, the mockup Matin picked): a deep navy header
-// with the white wordmark + shield and a compact status line, a clean WHITE
-// body with simple server rows (v2rayNG's Config screen style), a SMALL
-// floating connect button like stock v2rayNG/PattNG (a rounded square at
-// the bottom-right, play triangle / stop square — NOT a big round button
-// in the middle), and a standard Android bottom navigation bar.
+// with the white wordmark + shield only (the status line moved next to
+// the connect button), a clean WHITE body with simple server rows
+// (v2rayNG's Config screen style, ping in yellow at the far right of
+// each row), a round floating connect button like stock v2rayNG/PattNG
+// (a grey-blue circle at the bottom-right, play triangle / stop square
+// — NOT a big round button in the middle) with the connection status
+// pill beside it, and a standard Android bottom navigation bar.
 private val TartarusNavy = Color(0xFF1E2A4A)
 private val TartarusInk = Color(0xFF1A1D21)
 private val TartarusMuted = Color(0xFF6B7280)
 private val TartarusDivider = Color(0xFFE5E7EB)
 private val TartarusOrange = Color(0xFFC77414)
 private val TartarusGreen = Color(0xFF1E9E4A)
+private val TartarusPing = Color(0xFFE6A817)
 private val TartarusFab = Color(0xFF7C8DA6)
 private val TartarusSelectedBg = Color(0xFFEFF4FB)
 private val TartarusSearchBg = Color(0xFFF3F4F6)
@@ -114,10 +120,11 @@ private const val TAB_SETTINGS = 4
  * Xray before OpenVPN starts, and OpenVPN before Xray starts).
  * Tapping a server row SELECTS it (highlighted, becomes the connect
  * target); the pencil icon opens the stock profile editor; the share
- * icon copies the server link. The header status line shows the live
- * state: Xray status + selected server + ping, or the OpenVPN state
- * while FreeGate is the active engine. Each Xray tab also has a Test
- * action that runs the stock delay test and shows the latency in ms.
+ * icon copies the server link. The status pill next to the connect
+ * button shows the live state: Xray status + selected server + ping,
+ * or the OpenVPN state while FreeGate is the active engine. Each Xray
+ * tab also has a Test action that runs the stock delay test and shows
+ * the latency in ms (yellow, at the far right of each row).
  *
  * This screen only reads [MainViewModel] state and dispatches the same
  * [MainAction]s the stock main screen uses; the VPN/core path is
@@ -150,11 +157,12 @@ fun TartarusHomeScreen(
         openVpnState is TartarusOpenVpn.OpenVpnState.Connected
     val isAnyRunning = uiState.isRunning || isOpenVpnActive
 
-    // Header status: the OpenVPN state while FreeGate is the active
-    // engine, otherwise the Xray status + selected server + ping.
+    // Status pill text (shown next to the connect button, not in the
+    // header): the OpenVPN state while FreeGate is the active engine,
+    // otherwise the Xray status + selected server + ping.
     val selectedRow = (panelState.rows + customState.rows)
         .firstOrNull { it.guid == uiState.selectedGuid }
-    val headerStatusText = when (val ovpn = openVpnState) {
+    val statusText = when (val ovpn = openVpnState) {
         is TartarusOpenVpn.OpenVpnState.Connecting ->
             stringResource(R.string.tartarus_openvpn_connecting, ovpn.serverName)
         is TartarusOpenVpn.OpenVpnState.Connected ->
@@ -169,17 +177,28 @@ fun TartarusHomeScreen(
         }
     }
 
+    // When the VPN connects and the last panel refresh failed, retry the
+    // fetch: the panel (workers.dev) is often unreachable from Iran on
+    // the direct connection, but reachable once the VPN is up. Keyed
+    // only on isAnyRunning, so a failed retry does not loop — it runs
+    // once per connect, and the user can still tap Refresh by hand.
+    LaunchedEffect(isAnyRunning) {
+        if (isAnyRunning && panelSyncState == PanelSyncState.Failed) {
+            mainViewModel.refreshPanelServers()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.White)
+            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Navy header: shield + wordmark + compact status line.
-        TartarusNavyHeader(
-            statusText = headerStatusText,
-            isRunning = isAnyRunning
-        )
+        // Navy header: shield + wordmark only (the status line moved
+        // next to the connect button, so the header stays clean and
+        // the title is never clipped by the status bar).
+        TartarusNavyHeader()
 
         // Tab content fills the space above the bottom navigation; the
         // floating connect button sits at its bottom-right corner.
@@ -212,24 +231,39 @@ fun TartarusHomeScreen(
                 )
             }
 
-            // Small floating connect button, like stock v2rayNG: a
-            // rounded square at the bottom-right, above the bottom
-            // navigation. It always acts on the globally selected
-            // server — stopping whichever engine is running first.
-            TartarusFab(
-                isRunning = isAnyRunning,
-                onClick = {
-                    when {
-                        isOpenVpnActive -> onAction(MainAction.ToggleFreeGate)
-                        uiState.isRunning -> onAction(MainAction.ToggleService)
-                        selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
-                        else -> onAction(MainAction.ToggleService)
-                    }
-                },
+            // Bottom row: the status pill (connection state + server +
+            // ping, Matin's call — it lives here, next to the connect
+            // button, so the ping is visible and never truncated away
+            // in the header) and the small floating connect button,
+            // like stock v2rayNG: a rounded square at the bottom-right,
+            // above the bottom navigation. It always acts on the
+            // globally selected server — stopping whichever engine is
+            // running first.
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 16.dp)
-            )
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TartarusStatusPill(
+                    statusText = statusText,
+                    isRunning = isAnyRunning,
+                    modifier = Modifier.weight(1f)
+                )
+                TartarusFab(
+                    isRunning = isAnyRunning,
+                    onClick = {
+                        when {
+                            isOpenVpnActive -> onAction(MainAction.ToggleFreeGate)
+                            uiState.isRunning -> onAction(MainAction.ToggleService)
+                            selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
+                            else -> onAction(MainAction.ToggleService)
+                        }
+                    }
+                )
+            }
         }
 
         // Android bottom navigation: Servers / FreeGate / Masque /
@@ -249,18 +283,19 @@ fun TartarusHomeScreen(
     }
 }
 
-/** The navy header: a white shield, the wordmark, and the status line. */
+/** The navy header: a white shield and the wordmark only. The status
+ * line used to live here; it moved next to the connect button
+ * ([TartarusStatusPill]) so the header stays clean and the title is
+ * never clipped by the status bar (see `statusBarsPadding` above). */
 @Composable
 private fun TartarusNavyHeader(
-    statusText: String,
-    isRunning: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(TartarusNavy)
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -270,40 +305,58 @@ private fun TartarusNavyHeader(
             modifier = Modifier.size(40.dp)
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.app_name).uppercase(Locale.ROOT),
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (isRunning) TartarusGreen else TartarusDotOff)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = statusText,
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        Text(
+            text = stringResource(R.string.app_name).uppercase(Locale.ROOT),
+            color = Color.White,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
 /**
- * The small floating connect button, like stock v2rayNG: a rounded
- * square (grey-blue) with a white play triangle when disconnected and
- * the stop square when connected.
+ * The connection status next to the connect button (Matin's call): a
+ * dark pill with the live state — dot + status + server + ping — so
+ * the ping is visible and never truncated away in the header.
+ */
+@Composable
+private fun TartarusStatusPill(
+    statusText: String,
+    isRunning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(TartarusNavy)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isRunning) TartarusGreen else TartarusDotOff)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = statusText,
+            color = Color.White.copy(alpha = 0.9f),
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/**
+ * The floating connect button: round, like stock v2rayNG (and the
+ * reference fork Matin showed) — a grey-blue circle with a white play
+ * triangle when disconnected and the stop square when connected.
  */
 @Composable
 private fun TartarusFab(
@@ -314,7 +367,7 @@ private fun TartarusFab(
     FloatingActionButton(
         onClick = onClick,
         modifier = modifier.size(64.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = CircleShape,
         containerColor = TartarusFab,
         contentColor = Color.White,
         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp)
@@ -999,13 +1052,12 @@ private fun TartarusServerRow(
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f)
                         )
                         if (pingText.isNotEmpty()) {
-                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = pingText,
-                                color = TartarusGreen,
+                                color = TartarusPing,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1119,7 +1171,7 @@ private fun TartarusFreeServerRow(
                         if (pingText.isNotEmpty()) {
                             Text(
                                 text = pingText,
-                                color = TartarusGreen,
+                                color = TartarusPing,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
