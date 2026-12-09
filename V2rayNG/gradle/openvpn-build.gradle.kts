@@ -26,7 +26,10 @@ android {
         buildConfig = true
     }
     namespace = "de.blinkt.openvpn"
-    compileSdk = 36
+    // Tartarus Portal: 37, not 36 — okhttp-android 5.5.1 (a dependency
+    // of this module) requires compiling against Android API 37+.
+    // (CI already installs platforms;android-37.1 for the app module.)
+    compileSdk = 37
     //compileSdkPreview = "UpsideDownCake"
 
     // Also update runcoverity.sh
