@@ -6,7 +6,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +88,28 @@ object TartarusOpenVpn {
     private const val OPENVPN_START_SERVICE_ACTION = "de.blinkt.openvpn.START_SERVICE"
     private const val OPENVPN_EXTRA_START_REASON = "de.blinkt.openvpn.startReason"
 
+    /**
+     * How long a FreeGate connect may stay at "Connecting" before the
+     * app gives up with a clear failure instead of hanging forever.
+     * OpenVPN retries indefinitely on its own (`resolv-retry infinite`
+     * in the VPN Gate configs), so without this the pill would show
+     * "Connecting…" forever when the handshake is blocked or the server
+     * never answers — which is exactly what Matin saw on every server.
+     */
+    private const val CONNECT_TIMEOUT_MS = 30_000L
+
+    /**
+     * VPN Gate's public, documented default credential for its free
+     * relay servers (both "vpn"). The .ovpn configs the panel serves
+     * have `#auth-user-pass` commented out, so OpenVPN connects without
+     * any credentials — and the server then never completes the
+     * handshake, leaving the state stuck at "Connecting". Uncommenting
+     * the directive and supplying this public default is the documented
+     * way to use VPN Gate's free servers; it is not a private secret.
+     */
+    private const val VPNGATE_USERNAME = "vpn"
+    private const val VPNGATE_PASSWORD = "vpn"
+
     /** OpenVPN engine state, as the UI shows it. */
     sealed interface OpenVpnState {
         data object Idle : OpenVpnState
@@ -122,6 +146,46 @@ object TartarusOpenVpn {
 
     private var receiver: BroadcastReceiver? = null
 
+    /** The last ics-openvpn `detailstatus` seen; the timeout reports it. */
+    @Volatile
+    private var lastDetail: String = "CONNECTING"
+
+    private val timeoutHandler = Handler(Looper.getMainLooper())
+    private var timeoutRunnable: Runnable? = null
+
+    /**
+     * Cancels a pending connect timeout. Called when the state leaves
+     * Connecting (connected, failed, idle, or an explicit disconnect),
+     * so a stale timeout never fails a later connect.
+     */
+    private fun cancelConnectTimeout() {
+        timeoutRunnable?.let { timeoutHandler.removeCallbacks(it) }
+        timeoutRunnable = null
+    }
+
+    /**
+     * VPN Gate fix, pure so unit tests cover it: the .ovpn configs the
+     * panel serves have `#auth-user-pass` commented out, so OpenVPN
+     * connects without credentials and the server never completes the
+     * handshake. Returns the config with that line uncommented plus
+     * whether credentials must be supplied (true only when the line was
+     * present and commented). A config that already has an active
+     * `auth-user-pass` line, or none at all, is returned unchanged.
+     * Internal for unit tests.
+     */
+    internal fun applyVpnGateAuth(ovpnText: String): Pair<String, Boolean> {
+        var needsAuth = false
+        val lines = ovpnText.lines().map { line ->
+            if (line.trimStart().startsWith("#auth-user-pass")) {
+                needsAuth = true
+                line.replaceFirst("#auth-user-pass", "auth-user-pass")
+            } else {
+                line
+            }
+        }
+        return lines.joinToString("\n") to needsAuth
+    }
+
     /** Listens to the ics-openvpn status broadcasts. Idempotent. */
     fun register(context: Context) {
         if (receiver != null) return
@@ -130,7 +194,12 @@ object TartarusOpenVpn {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 try {
                     val detail = intent?.getStringExtra("detailstatus") ?: return
-                    _state.value = mapDetailStatus(detail)
+                    lastDetail = detail
+                    val next = mapDetailStatus(detail)
+                    // A terminal state ends the connect attempt; a stale
+                    // timeout must not fail whatever connects next.
+                    if (next !is OpenVpnState.Connecting) cancelConnectTimeout()
+                    _state.value = next
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "TartarusOpenVpn: status broadcast error", e)
                 }
@@ -215,15 +284,27 @@ object TartarusOpenVpn {
                 Context.MODE_PRIVATE,
             ).edit().putBoolean("ovpn3", true).apply()
 
+            // VPN Gate's configs ship with `#auth-user-pass` commented
+            // out; without credentials the server never completes the
+            // handshake and the state sticks at "Connecting" forever.
+            // Uncomment the directive and supply VPN Gate's public
+            // default credential (see VPNGATE_USERNAME).
+            val (effectiveOvpn, needsAuth) = applyVpnGateAuth(ovpnText)
+
             // ConfigParser -> VpnProfile, exactly as the old app did it.
             val parserClass = Class.forName("de.blinkt.openvpn.core.ConfigParser")
             val parser = parserClass.getDeclaredConstructor().newInstance()
             parserClass.getMethod("parseConfig", java.io.Reader::class.java)
-                .invoke(parser, StringReader(ovpnText))
+                .invoke(parser, StringReader(effectiveOvpn))
             val profile = parserClass.getMethod("convertProfile").invoke(parser)
                 ?: throw IllegalStateException("ConfigParser.convertProfile returned null")
             val profileClass = profile.javaClass
             profileClass.getField("mName").set(profile, "Tartarus Portal — ${server.name}")
+            if (needsAuth) {
+                profileClass.getField("mUsername").set(profile, VPNGATE_USERNAME)
+                profileClass.getField("mPassword").set(profile, VPNGATE_PASSWORD)
+                LogUtil.d(AppConfig.TAG, "TartarusOpenVpn: VPN Gate credentials applied for ${server.id}")
+            }
             val profileManagerClass = Class.forName("de.blinkt.openvpn.core.ProfileManager")
             profileManagerClass.getMethod(
                 "setTemporaryProfile",
@@ -238,8 +319,28 @@ object TartarusOpenVpn {
                 putExtra(OPENVPN_EXTRA_START_REASON, "Tartarus Portal: ${server.name}")
             }
             currentServerName = server.name
+            lastDetail = "CONNECTING"
             _state.value = OpenVpnState.Connecting(server.name, "CONNECTING")
             context.startService(intent)
+            // OpenVPN retries forever on its own; fail clearly after
+            // 30 s instead of showing "Connecting…" indefinitely.
+            // The check is re-read at fire time, so a connect that
+            // already finished is never failed by a stale timeout.
+            cancelConnectTimeout()
+            val startedServer = server.name
+            timeoutRunnable = Runnable {
+                val current = _state.value
+                if (current is OpenVpnState.Connecting && current.serverName == startedServer) {
+                    LogUtil.e(
+                        AppConfig.TAG,
+                        "TartarusOpenVpn: connect timed out for $startedServer at $lastDetail",
+                    )
+                    // Application context: the activity that started
+                    // the connect may be gone 30 s later.
+                    disconnect(context.applicationContext)
+                    _state.value = OpenVpnState.Failed("timeout:$lastDetail")
+                }
+            }.also { timeoutHandler.postDelayed(it, CONNECT_TIMEOUT_MS) }
             true
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "TartarusOpenVpn: connect failed for ${server.id}", e)
@@ -257,6 +358,7 @@ object TartarusOpenVpn {
      * retries and hold the TUN while Xray tries to start.
      */
     fun disconnect(context: Context) {
+        cancelConnectTimeout()
         _state.value = OpenVpnState.Idle
         if (!isEngineAvailable) return
         try {

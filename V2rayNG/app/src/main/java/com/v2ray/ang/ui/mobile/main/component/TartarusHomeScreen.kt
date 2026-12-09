@@ -169,11 +169,19 @@ fun TartarusHomeScreen(
         .firstOrNull { it.guid == uiState.selectedGuid }
     val statusText = when (val ovpn = openVpnState) {
         is TartarusOpenVpn.OpenVpnState.Connecting ->
-            stringResource(R.string.tartarus_openvpn_connecting, ovpn.serverName)
+            // Show the live OpenVPN stage (TCP_CONNECT / WAIT / AUTH /
+            // …) after the server name: when a connect sticks, the
+            // stage says where it is stuck instead of a bare
+            // "Connecting…". The initial "CONNECTING" detail is the
+            // same word, so it is not repeated.
+            stringResource(R.string.tartarus_openvpn_connecting, ovpn.serverName) +
+                if (ovpn.detail != "CONNECTING") " · ${ovpn.detail}" else ""
         is TartarusOpenVpn.OpenVpnState.Connected ->
             stringResource(R.string.tartarus_openvpn_connected, ovpn.serverName)
         is TartarusOpenVpn.OpenVpnState.Failed ->
-            stringResource(R.string.tartarus_openvpn_failed)
+            // The failure reason (AUTH_FAILED, timeout:<stage>,
+            // start-failed, …) is the diagnostic Matin reports.
+            stringResource(R.string.tartarus_openvpn_failed) + " · ${ovpn.detail}"
         else -> {
             val ping = selectedRow?.testDelayMillis?.takeIf { it > 0 }?.let {
                 stringResource(R.string.server_test_delay_value, it)

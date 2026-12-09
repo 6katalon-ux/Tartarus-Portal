@@ -42,4 +42,29 @@ class TartarusOpenVpnTest {
             )
         }
     }
+
+    @Test
+    fun commentedAuthUserPassIsUncommentedAndNeedsCredentials() {
+        val config = "client\nproto tcp\n#auth-user-pass\ncipher AES-128-CBC\n"
+        val (effective, needsAuth) = TartarusOpenVpn.applyVpnGateAuth(config)
+        assertTrue(needsAuth, "a commented #auth-user-pass must request credentials")
+        assertTrue(effective.contains("\nauth-user-pass\n"), "the directive must be active in the result")
+        assertTrue(!effective.contains("#auth-user-pass"), "no commented directive must remain")
+    }
+
+    @Test
+    fun alreadyActiveAuthUserPassIsLeftAlone() {
+        val config = "client\nauth-user-pass\nproto tcp\n"
+        val (effective, needsAuth) = TartarusOpenVpn.applyVpnGateAuth(config)
+        assertTrue(!needsAuth, "an already active directive needs no change")
+        assertEquals(config, effective, "the config must be returned unchanged")
+    }
+
+    @Test
+    fun configWithoutAuthDirectiveIsUnchanged() {
+        val config = "client\nproto tcp\ncipher AES-128-CBC\n"
+        val (effective, needsAuth) = TartarusOpenVpn.applyVpnGateAuth(config)
+        assertTrue(!needsAuth, "no directive means no credentials to supply")
+        assertEquals(config, effective, "the config must be returned unchanged")
+    }
 }
