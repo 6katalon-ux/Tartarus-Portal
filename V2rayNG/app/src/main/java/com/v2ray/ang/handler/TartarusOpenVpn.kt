@@ -150,7 +150,17 @@ object TartarusOpenVpn {
     @Volatile
     private var lastDetail: String = "CONNECTING"
 
-    private val timeoutHandler = Handler(Looper.getMainLooper())
+    /**
+     * The connect-timeout handler. Lazy on purpose: creating an Android
+     * `Handler` at object-initialisation time breaks the plain JVM unit
+     * tests (`Looper.getMainLooper()` is a stub there and throws), and
+     * this object is initialised by every [TartarusOpenVpnTest] that
+     * touches the pure [mapDetailStatus]/[applyVpnGateAuth]. The
+     * handler is only ever used from [connect]/[disconnect] at runtime,
+     * where the main looper exists. That is what failed builds 14 and
+     * 15 in CI (the whole test class errored at initialisation).
+     */
+    private val timeoutHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private var timeoutRunnable: Runnable? = null
 
     /**
