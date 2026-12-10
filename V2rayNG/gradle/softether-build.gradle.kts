@@ -32,7 +32,10 @@ android {
 
     defaultConfig {
         minSdk = 29
-        targetSdk = 37
+        // Tartarus Portal: no targetSdk here — a library module has no
+        // targetSdk in AGP 9 (it was removed); the :openvpn adapted file
+        // says the same. Setting it fails configuration with
+        // "Unresolved reference 'targetSdk'" (build 17).
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
@@ -70,7 +73,9 @@ android {
             )
         }
         debug {
-            isDebuggable = true
+            // Tartarus Portal: no isDebuggable here — AGP 9 rejects it in
+            // this library's debug block (build 17: "Unresolved reference
+            // 'isDebuggable'"); debug builds are debuggable by default.
             externalNativeBuild {
                 cmake {
                     cppFlags("-O0", "-g")
