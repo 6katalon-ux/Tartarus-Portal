@@ -77,6 +77,11 @@ class TartarusSoftEtherTest {
         assertEquals("Tartarus Portal", config.clientProductName)
         assertEquals("10.21.0.2", config.localAddress)
         assertEquals(19, config.prefixLength)
+        // MTU 1300, not 1500: the tunnel's SoftEther + TLS + TCP + IP
+        // overhead on top of a 1500-byte inner packet exceeds the path
+        // MTU and is dropped (PMTU black hole — build 20 stalled at
+        // 0 bit/s after connecting). 1300 leaves room for the overhead.
+        assertEquals(1300, config.mtu)
     }
 
     @Test

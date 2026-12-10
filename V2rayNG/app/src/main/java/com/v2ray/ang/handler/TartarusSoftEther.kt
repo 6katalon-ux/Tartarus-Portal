@@ -174,7 +174,19 @@ object TartarusSoftEther {
             dnsServer = "8.8.8.8",
             secondaryDnsServer = "8.8.4.4",
             routes = listOf(Route("0.0.0.0", 0)),
-            mtu = 1500,
+            // Tartarus Portal: MTU 1300, not the usual 1500. The tunnel
+            // adds SoftEther + TLS + TCP + IP overhead (~60-80 bytes) on
+            // top of every inner packet, so a 1500-byte inner packet
+            // exceeds the path MTU and is dropped (DF set, and ICMP
+            // "fragmentation needed" is blocked in Iran, so the sender
+            // never learns to shrink — a PMTU black hole). That is the
+            // stall Matin saw on build 20: SoftEther connects, a little
+            // data moves (small packets pass), then throughput freezes
+            // at 0 bit/s. 1300 leaves room for the overhead even if the
+            // carrier path MTU is below 1500. The cost is a few percent
+            // more packets; the gain is a tunnel that actually passes
+            // traffic.
+            mtu = 1300,
             useTcp = true,
             authMethod = AuthMethod.AUTO,
             connectTimeoutMs = CONNECT_TIMEOUT_MS.toInt(),
