@@ -61,6 +61,21 @@ jobs:
         cp V2rayNG/gradle/softether-build.gradle.kts V2rayNG/softether/build.gradle.kts
         rm -f V2rayNG/softether/build.gradle
 
+    - name: Patch SoftEther DNS (force reliable DNS)
+      # The SoftEther-Android-Module's ConnectionController overrides our
+      # configured DNS (8.8.8.8 / 8.8.4.4, set in
+      # TartarusSoftEther.buildConnectionConfig) with the DNS the VPN Gate
+      # server hands out via DHCP. Volunteer servers often hand out a
+      # broken/unreachable DNS, so the app shows "Connected" (session +
+      # DHCP succeed) but no website opens and 0 bytes come down.
+      # V2rayNG/gradle/patch-softether-dns.py pins DNS to our config values
+      # in both the initial-connect and reconnect DHCP blocks. Like the
+      # adapted build file above, only the CI working copy is patched; the
+      # submodule stays pristine at its pinned commit. The script fails
+      # loudly unless exactly 2 occurrences of each line are replaced.
+      run: |
+        python3 V2rayNG/gradle/patch-softether-dns.py
+
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:
