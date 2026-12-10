@@ -113,6 +113,11 @@ object TartarusSoftEther {
             true
         } catch (_: ClassNotFoundException) {
             false
+        } catch (_: Throwable) {
+            // The class exists but cannot initialize here (plain JVM unit
+            // tests: its static init needs Looper). Treat the engine as
+            // unavailable instead of throwing — build 18.
+            false
         }
 
     @Volatile
@@ -189,21 +194,33 @@ object TartarusSoftEther {
     @Suppress("UNUSED_PARAMETER")
     fun register(context: Context) {
         if (stateListener != null) return
-        val listener = object : SoftEtherVpnService.StateListener {
-            override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
-                try {
-                    val next = mapState(state)
-                    // A terminal state ends the connect attempt; a stale
-                    // timeout must not fail whatever connects next.
-                    if (next !is SoftEtherState.Connecting) cancelConnectTimeout()
-                    _state.value = next
-                } catch (e: Exception) {
-                    LogUtil.e(AppConfig.TAG, "TartarusSoftEther: state listener error", e)
+        // Tartarus Portal: creating the listener touches
+        // SoftEtherVpnService, whose static init needs Looper — in plain
+        // JVM unit tests that throws ExceptionInInitializerError (build 18:
+        // MainViewModelServersChangedTest). Catch it here and leave the
+        // listener unregistered; the state stays Idle in tests, and on a
+        // real device the class loads fine. The listener is only kept once
+        // addStateListener has succeeded.
+        try {
+            val listener = object : SoftEtherVpnService.StateListener {
+                override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
+                    try {
+                        val next = mapState(state)
+                        // A terminal state ends the connect attempt; a stale
+                        // timeout must not fail whatever connects next.
+                        if (next !is SoftEtherState.Connecting) cancelConnectTimeout()
+                        _state.value = next
+                    } catch (e: Exception) {
+                        LogUtil.e(AppConfig.TAG, "TartarusSoftEther: state listener error", e)
+                    }
                 }
             }
+            SoftEtherVpnService.addStateListener(listener)
+            stateListener = listener
+        } catch (t: Throwable) {
+            LogUtil.e(AppConfig.TAG, "TartarusSoftEther: listener registration unavailable", t)
+            stateListener = null
         }
-        stateListener = listener
-        SoftEtherVpnService.addStateListener(listener)
     }
 
     @Suppress("UNUSED_PARAMETER")
