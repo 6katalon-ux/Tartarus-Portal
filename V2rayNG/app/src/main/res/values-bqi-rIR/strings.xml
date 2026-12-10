@@ -20,6 +20,10 @@
     <string name="tartarus_openvpn_connecting">Connecting to %1$s…</string>
     <string name="tartarus_openvpn_connected">Connected • %1$s</string>
     <string name="tartarus_openvpn_failed">OpenVPN connection failed</string>
+    <string name="tartarus_softether_not_installed">SoftEther engine is not included in this build yet</string>
+    <string name="tartarus_softether_connecting">Connecting to %1$s…</string>
+    <string name="tartarus_softether_connected">Connected • %1$s</string>
+    <string name="tartarus_softether_failed">SoftEther connection failed</string>
     <string name="tartarus_freegate_search">Search servers</string>
     <string name="tartarus_freegate_all">All</string>
     <string name="tartarus_region_europe">Europe</string>

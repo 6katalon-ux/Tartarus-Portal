@@ -20,6 +20,10 @@
     <string name="tartarus_openvpn_connecting">در حال اتصال به %1$s…</string>
     <string name="tartarus_openvpn_connected">متصل • %1$s</string>
     <string name="tartarus_openvpn_failed">اتصال OpenVPN ناموفق بود</string>
+    <string name="tartarus_softether_not_installed">موتور SoftEther هنوز در این نسخه نیست</string>
+    <string name="tartarus_softether_connecting">در حال اتصال به %1$s…</string>
+    <string name="tartarus_softether_connected">متصل • %1$s</string>
+    <string name="tartarus_softether_failed">اتصال SoftEther ناموفق بود</string>
     <string name="tartarus_freegate_search">جستجوی سرورها</string>
     <string name="tartarus_freegate_all">همه</string>
     <string name="tartarus_region_europe">اروپا</string>

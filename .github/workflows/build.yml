@@ -44,6 +44,23 @@ jobs:
       # copy is patched, before Gradle runs.
       run: cp V2rayNG/gradle/openvpn-build.gradle.kts V2rayNG/openvpn/main/build.gradle.kts
 
+    - name: Use adapted SoftEther build file
+      # The SoftEther-Android-Module submodule's own build.gradle (Groovy)
+      # reads root-project ext properties (compileSdkVersion /
+      # minSdkVersion / targetSdkVersion) that this repo does not define,
+      # and pins a CMake version (3.22.1) that AGP would look for in the
+      # SDK. Our adapted copy (V2rayNG/gradle/softether-build.gradle.kts)
+      # fixes both. The original Groovy file is removed so Gradle cannot
+      # see two build files for the same project (it prefers .kts, but
+      # leaving both is ambiguous). The submodule stays pristine at its
+      # pinned commit; only the CI working copy is patched, before Gradle
+      # runs. The module's own nested submodules (cpp/openssl for the
+      # OpenSSL headers, SoftEtherVPN_Stable) come from the recursive
+      # checkout above.
+      run: |
+        cp V2rayNG/gradle/softether-build.gradle.kts V2rayNG/softether/build.gradle.kts
+        rm -f V2rayNG/softether/build.gradle
+
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:

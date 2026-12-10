@@ -17,8 +17,8 @@ android {
         applicationId = "com.tartarus.portal"
         minSdk = 29
         targetSdk = 37
-        versionCode = 765
-        versionName = (project.findProperty("pattngVersion") as? String)?.takeIf { it.isNotBlank() } ?: "2.4.5"
+        versionCode = 1002
+        versionName = (project.findProperty("pattngVersion") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.2"
 
         // Tartarus Portal: the ics-openvpn submodule declares the
         // "implementation" and "ovpnimpl" flavor dimensions; match them
@@ -183,6 +183,14 @@ dependencies {
 
     // Tartarus Portal: ics-openvpn submodule for the FreeGate tab (free VPN Gate servers).
     implementation(project(":openvpn"))
+
+    // Tartarus Portal: SoftEther-Android-Module submodule — the native
+    // SoftEther engine for the FreeGate tab. FreeGate servers ARE
+    // SoftEther (VPN Gate) servers, so the native SoftEther protocol
+    // (HTTPS/TLS on 443) replaces OpenVPN for connecting to them;
+    // OpenVPN stays in the build as a fallback until SoftEther is
+    // verified on Matin's phone.
+    implementation(project(":softether"))
 
     // AndroidX Core Libraries
     implementation(libs.androidx.core.ktx)

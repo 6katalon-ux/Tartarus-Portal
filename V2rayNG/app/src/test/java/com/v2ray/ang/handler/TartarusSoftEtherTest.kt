@@ -1,0 +1,92 @@
+package com.v2ray.ang.handler
+
+import com.v2ray.ang.handler.TartarusSoftEther.SoftEtherState
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import vn.unlimit.softether.model.AuthMethod
+
+/**
+ * Unit tests for [TartarusSoftEther.mapState] and
+ * [TartarusSoftEther.buildConnectionConfig]: the SoftEther service's
+ * state strings become engine state, and a FreeGate server becomes a
+ * native SoftEther config. The state must be real, never optimistic:
+ * only CONNECTED is connected.
+ */
+class TartarusSoftEtherTest {
+
+    private fun freeServer() = TartarusPanelSync.FreeServer(
+        id = "test-server",
+        name = "Test Server",
+        country = "Japan",
+        countryCode = "JP",
+        ping = 42,
+        score = 100,
+        proto = "tcp",
+    )
+
+    @Test
+    fun connectedIsTheOnlyConnectedState() {
+        assertTrue(TartarusSoftEther.mapState("CONNECTED") is SoftEtherState.Connected)
+    }
+
+    @Test
+    fun terminalStatesAreIdle() {
+        for (detail in listOf("DISCONNECTED", "DISCONNECTING")) {
+            assertEquals(
+                SoftEtherState.Idle,
+                TartarusSoftEther.mapState(detail),
+                "$detail must be idle",
+            )
+        }
+    }
+
+    @Test
+    fun errorIsAFailure() {
+        assertTrue(TartarusSoftEther.mapState("ERROR") is SoftEtherState.Failed)
+    }
+
+    @Test
+    fun intermediateStatesAreStillConnecting() {
+        for (detail in listOf(
+            "CONNECTING",
+            "TLS_HANDSHAKE",
+            "PROTOCOL_HANDSHAKE",
+            "AUTHENTICATING",
+            "SESSION_SETUP",
+        )) {
+            assertTrue(
+                TartarusSoftEther.mapState(detail) is SoftEtherState.Connecting,
+                "$detail must still be connecting",
+            )
+        }
+    }
+
+    @Test
+    fun buildConnectionConfigUsesVpnGateDefaults() {
+        val server = freeServer()
+        val config = TartarusSoftEther.buildConnectionConfig(server, "203.0.113.10")
+        assertEquals("203.0.113.10", config.serverHost)
+        assertEquals(443, config.serverPort, "SoftEther's native TCP port is always 443")
+        assertEquals("vpn", config.username)
+        assertEquals("vpn", config.password)
+        assertEquals("vpngate", config.virtualHub)
+        assertEquals(AuthMethod.AUTO, config.authMethod)
+        assertTrue(config.useTcp, "FreeGate connects over TCP")
+        assertEquals(server.name, config.sessionName)
+        assertEquals("Tartarus Portal", config.clientProductName)
+        assertEquals("10.21.0.2", config.localAddress)
+        assertEquals(19, config.prefixLength)
+    }
+
+    @Test
+    fun buildConnectionConfigAlwaysUsesPort443() {
+        // A UDP FreeGate server's .ovpn `remote` port is 1194 (the
+        // OpenVPN UDP port), not the SoftEther port — the native
+        // SoftEther protocol still listens on 443, so the config must
+        // use 443 regardless of which host was passed in.
+        val server = freeServer().copy(proto = "udp")
+        val config = TartarusSoftEther.buildConnectionConfig(server, "203.0.113.11")
+        assertEquals(443, config.serverPort)
+    }
+}

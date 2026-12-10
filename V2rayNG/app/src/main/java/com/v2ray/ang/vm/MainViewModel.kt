@@ -27,6 +27,7 @@ import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.TartarusOpenVpn
+import com.v2ray.ang.handler.TartarusSoftEther
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainServiceEvent
@@ -143,8 +144,18 @@ class MainViewModel(
      * Tartarus Portal: the OpenVPN engine state (FreeGate), from
      * [TartarusOpenVpn]. The home observes this for the header status
      * and the floating connect button when OpenVPN is the active engine.
+     * Kept in place as the fallback engine; the FreeGate toggle now
+     * uses SoftEther (see [softEtherState]).
      */
     val openVpnState: StateFlow<TartarusOpenVpn.OpenVpnState> = TartarusOpenVpn.state
+
+    /**
+     * Tartarus Portal: the SoftEther engine state (FreeGate), from
+     * [TartarusSoftEther]. The home observes this for the header status
+     * and the floating connect button — SoftEther is the FreeGate
+     * engine now.
+     */
+    val softEtherState: StateFlow<TartarusSoftEther.SoftEtherState> = TartarusSoftEther.state
 
     /**
      * Tartarus Portal: the selected FreeGate server (its panel `id` —
@@ -281,6 +292,10 @@ class MainViewModel(
         // Tartarus Portal: listen to the OpenVPN engine's status
         // broadcasts so the home shows the real FreeGate state.
         TartarusOpenVpn.register(application)
+        // Tartarus Portal: listen to the SoftEther engine's state
+        // (FreeGate) the same way — SoftEther is the FreeGate engine
+        // now, OpenVPN stays registered as the fallback.
+        TartarusSoftEther.register(application)
     }
 
     private fun collectServiceEvents() {
@@ -1285,6 +1300,7 @@ class MainViewModel(
         // a plain mock, and touching `app` here throws ClassCastException
         // when the screen closes (MainViewModelServersChangedTest).
         TartarusOpenVpn.unregister(getApplication())
+        TartarusSoftEther.unregister(getApplication())
         dataSource.close()
         super.onCleared()
     }

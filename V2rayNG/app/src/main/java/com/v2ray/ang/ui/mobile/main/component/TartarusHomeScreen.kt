@@ -59,7 +59,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
-import com.v2ray.ang.handler.TartarusOpenVpn
+import com.v2ray.ang.handler.TartarusSoftEther
 import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
@@ -101,10 +101,11 @@ private const val TAB_SETTINGS = 4
  *   launch). The panel serves each server's exact proxy URI, imported
  *   verbatim — no conversion.
  * - FreeGate: the panel's free VPN Gate servers, grouped by country with
- *   search and region filters. Tapping a row SELECTS it as the OpenVPN
+ *   search and region filters. Tapping a row SELECTS it as the SoftEther
  *   connect target; the floating button connects it (see
- *   [TartarusOpenVpn]; the engine binary is not in this build yet, so
- *   the button reports that instead of pretending to connect).
+ *   [TartarusSoftEther]; the native SoftEther protocol, over HTTPS/TLS
+ *   on 443, is the FreeGate engine now — OpenVPN stays in the build as
+ *   a fallback until SoftEther is verified on Matin's phone).
  * - Masque: a placeholder for MASQUE/WARP (no registration or connect
  *   flow yet).
  * - Custom Configs: the manually-added servers (the default group, so
@@ -116,12 +117,12 @@ private const val TAB_SETTINGS = 4
  * the globally selected server — the Xray server on the Servers/Custom
  * tabs, the FreeGate server on the FreeGate tab — and stops whichever
  * engine is running. Only one engine runs at a time (MainActivity stops
- * Xray before OpenVPN starts, and OpenVPN before Xray starts).
+ * Xray before SoftEther starts, and SoftEther before Xray starts).
  * Tapping a server row SELECTS it (highlighted, becomes the connect
  * target); the pencil icon opens the stock profile editor; the share
  * icon copies the server link. The status pill next to the connect
  * button shows the live state: Xray status + selected server + ping,
- * or the OpenVPN state while FreeGate is the active engine. Tapping
+ * or the SoftEther state while FreeGate is the active engine. Tapping
  * the pill checks the connection (pings the selected server). Each
  * Xray tab also has a Test action that runs the stock delay test and
  * shows the latency in ms (green up to 230 ms, red above it, at the
@@ -153,35 +154,36 @@ fun TartarusHomeScreen(
     val freeServers by mainViewModel.freeServers.collectAsStateWithLifecycle()
     val freeServerDevicePing by mainViewModel.freeServerDevicePing.collectAsStateWithLifecycle()
     val panelSyncState by mainViewModel.panelSyncState.collectAsStateWithLifecycle()
-    val openVpnState by mainViewModel.openVpnState.collectAsStateWithLifecycle()
+    val softEtherState by mainViewModel.softEtherState.collectAsStateWithLifecycle()
     val selectedFreeServerId by mainViewModel.selectedFreeServerId.collectAsStateWithLifecycle()
     val displayText = mainViewModel.formatStatus(uiState.status)
     var selectedTab by rememberSaveable { mutableIntStateOf(TAB_SERVERS) }
 
-    val isOpenVpnActive = openVpnState is TartarusOpenVpn.OpenVpnState.Connecting ||
-        openVpnState is TartarusOpenVpn.OpenVpnState.Connected
-    val isAnyRunning = uiState.isRunning || isOpenVpnActive
+    val isSoftEtherActive = softEtherState is TartarusSoftEther.SoftEtherState.Connecting ||
+        softEtherState is TartarusSoftEther.SoftEtherState.Connected
+    val isAnyRunning = uiState.isRunning || isSoftEtherActive
 
     // Status pill text (shown next to the connect button, not in the
-    // header): the OpenVPN state while FreeGate is the active engine,
+    // header): the SoftEther state while FreeGate is the active engine,
     // otherwise the Xray status + selected server + ping.
     val selectedRow = (panelState.rows + customState.rows)
         .firstOrNull { it.guid == uiState.selectedGuid }
-    val statusText = when (val ovpn = openVpnState) {
-        is TartarusOpenVpn.OpenVpnState.Connecting ->
-            // Show the live OpenVPN stage (TCP_CONNECT / WAIT / AUTH /
-            // …) after the server name: when a connect sticks, the
-            // stage says where it is stuck instead of a bare
-            // "Connecting…". The initial "CONNECTING" detail is the
-            // same word, so it is not repeated.
-            stringResource(R.string.tartarus_openvpn_connecting, ovpn.serverName) +
-                if (ovpn.detail != "CONNECTING") " · ${ovpn.detail}" else ""
-        is TartarusOpenVpn.OpenVpnState.Connected ->
-            stringResource(R.string.tartarus_openvpn_connected, ovpn.serverName)
-        is TartarusOpenVpn.OpenVpnState.Failed ->
-            // The failure reason (AUTH_FAILED, timeout:<stage>,
+    val statusText = when (val se = softEtherState) {
+        is TartarusSoftEther.SoftEtherState.Connecting ->
+            // Show the live SoftEther stage (TLS_HANDSHAKE /
+            // PROTOCOL_HANDSHAKE / AUTHENTICATING / SESSION_SETUP / …)
+            // after the server name: when a connect sticks, the stage
+            // says where it is stuck instead of a bare "Connecting…".
+            // The initial "CONNECTING" detail is the same word, so it
+            // is not repeated.
+            stringResource(R.string.tartarus_softether_connecting, se.serverName) +
+                if (se.detail != "CONNECTING") " · ${se.detail}" else ""
+        is TartarusSoftEther.SoftEtherState.Connected ->
+            stringResource(R.string.tartarus_softether_connected, se.serverName)
+        is TartarusSoftEther.SoftEtherState.Failed ->
+            // The failure reason (error:<stage>, timeout:<stage>,
             // start-failed, …) is the diagnostic Matin reports.
-            stringResource(R.string.tartarus_openvpn_failed) + " · ${ovpn.detail}"
+            stringResource(R.string.tartarus_softether_failed) + " · ${se.detail}"
         else -> {
             val ping = selectedRow?.testDelayMillis?.takeIf { it > 0 }?.let {
                 stringResource(R.string.server_test_delay_value, it)
@@ -281,7 +283,7 @@ fun TartarusHomeScreen(
                     isRunning = isAnyRunning,
                     onClick = {
                         when {
-                            isOpenVpnActive -> onAction(MainAction.ToggleFreeGate)
+                            isSoftEtherActive -> onAction(MainAction.ToggleFreeGate)
                             uiState.isRunning -> onAction(MainAction.ToggleService)
                             selectedTab == TAB_FREEGATE -> onAction(MainAction.ToggleFreeGate)
                             else -> onAction(MainAction.ToggleService)

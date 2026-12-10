@@ -11,3 +11,6 @@
 [submodule "V2rayNG/openvpn"]
 	path = V2rayNG/openvpn
 	url = https://codeberg.org/eduVPN/ics-openvpn.git
+[submodule "V2rayNG/softether"]
+	path = V2rayNG/softether
+	url = https://github.com/hoang-rio/SoftEther-Android-Module.git

@@ -42,3 +42,14 @@ project(":openvpn").projectDir = File(settingsDir, "openvpn/main")
 // a read-only val, so this cannot be pointed at here — the workflow copies
 // gradle/openvpn-build.gradle.kts over openvpn/main/build.gradle.kts right
 // after checkout (step "Use adapted OpenVPN build file"), before Gradle runs.
+include(":softether")
+// The SoftEther-Android-Module submodule is an Android library whose own
+// build.gradle needs root-project ext properties (compileSdkVersion /
+// minSdkVersion / targetSdkVersion) and the Kotlin plugin applied by its
+// host app, so it cannot be used as-is in this repo. Use our adapted
+// build file (gradle/softether-build.gradle.kts) instead: the workflow
+// copies it over softether/build.gradle.kts and removes the original
+// softether/build.gradle (Groovy) right after checkout (step "Use adapted
+// SoftEther build file"), before Gradle runs. The submodule itself stays
+// pristine at its pinned commit.
+project(":softether").projectDir = File(settingsDir, "softether")

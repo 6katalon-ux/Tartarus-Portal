@@ -270,6 +270,24 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="OpenVPN tunnel for free VPN Gate servers" />
         </service>
+        <!-- Tartarus Portal: SoftEther service (free VPN Gate servers,
+             native SoftEther protocol). The library's own manifest puts
+             an android.net.VpnService intent-filter on this service;
+             tools:node="replace" drops it, so VpnService.prepare()
+             keeps resolving CoreVpnService — the same reason the
+             OpenVPN service above has no intent-filter. The service is
+             started by explicit intent (ACTION_CONNECT) from
+             TartarusSoftEther, never through the system resolver. -->
+        <service
+            android:name="vn.unlimit.softether.SoftEtherVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            tools:node="replace">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="SoftEther tunnel for free VPN Gate servers" />
+        </service>
         <activity
             android:name="de.blinkt.openvpn.activities.DisconnectVPN"
             android:exported="false"

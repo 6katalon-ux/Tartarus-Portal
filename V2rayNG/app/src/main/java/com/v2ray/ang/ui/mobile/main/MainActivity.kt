@@ -22,6 +22,7 @@ import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.TartarusOpenVpn
 import com.v2ray.ang.handler.TartarusPanelSync
+import com.v2ray.ang.handler.TartarusSoftEther
 import com.v2ray.ang.ui.mobile.AboutActivity
 import com.v2ray.ang.ui.mobile.BackupActivity
 import com.v2ray.ang.ui.mobile.CheckUpdateActivity
@@ -52,6 +53,7 @@ import com.v2ray.ang.ui.tv.main.TvMainActivity
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
+import vn.unlimit.softether.SoftEtherVpnService
 
 open class MainActivity : HelperBaseComponentActivity() {
 
@@ -79,9 +81,9 @@ open class MainActivity : HelperBaseComponentActivity() {
         }
 
     // Tartarus Portal: the VPN-permission request for the FreeGate
-    // (OpenVPN) engine — separate from the Xray one above, so each
+    // (SoftEther) engine — separate from the Xray one above, so each
     // engine resumes its own start after the user grants permission.
-    private val requestVpnPermissionForOpenVpn =
+    private val requestVpnPermissionForFreeGate =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK) startFreeGateVpn()
         }
@@ -225,46 +227,54 @@ open class MainActivity : HelperBaseComponentActivity() {
             // after lets that silence show the screen as stopped instead of leaving it connected.
             mainViewModel.onAction(MainAction.RefreshServiceState)
         } else {
-            // One engine at a time: an Xray start must stop OpenVPN
-            // first, or the two tunnels would fight over the TUN.
+            // One engine at a time: an Xray start must stop SoftEther
+            // and OpenVPN first, or the tunnels would fight over the TUN.
+            if (TartarusSoftEther.isRunning) TartarusSoftEther.disconnect(this)
             if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
             requestServiceStart()
         }
     }
 
     /**
-     * Tartarus Portal: toggles the FreeGate (OpenVPN) engine. When it is
-     * running, disconnects. Otherwise connects the selected FreeGate
-     * server — stopping Xray first (one engine at a time) and asking
-     * for the VPN permission when Android has not granted it yet. The
-     * selected server is read from the ViewModel here (not kept in a
-     * field), so a recreation during the permission dialog loses nothing.
+     * Tartarus Portal: toggles the FreeGate (SoftEther) engine. When it
+     * is running, disconnects. Otherwise connects the selected FreeGate
+     * server — stopping Xray (and OpenVPN, the fallback engine) first
+     * (one engine at a time) and asking for the VPN permission when
+     * Android has not granted it yet. The selected server is read from
+     * the ViewModel here (not kept in a field), so a recreation during
+     * the permission dialog loses nothing.
      */
     private fun handleFreeGateToggle() {
-        if (TartarusOpenVpn.isRunning) {
-            TartarusOpenVpn.disconnect(this)
+        if (TartarusSoftEther.isRunning) {
+            TartarusSoftEther.disconnect(this)
             return
         }
         val server = selectedFreeGateServer() ?: run {
             toast(R.string.title_file_chooser)
             return
         }
-        if (!TartarusOpenVpn.isEngineAvailable) {
-            toast(R.string.tartarus_openvpn_not_installed)
+        if (!TartarusSoftEther.isEngineAvailable) {
+            toast(R.string.tartarus_softether_not_installed)
             return
         }
-        // One engine at a time: stop Xray before OpenVPN takes the TUN.
+        // One engine at a time: stop Xray before SoftEther takes the
+        // TUN, and stop OpenVPN too if the fallback is running.
         if (mainViewModel.uiState.value.isRunning) {
             LauncherManager.stopService(this)
             mainViewModel.onAction(MainAction.RefreshServiceState)
         }
+        if (TartarusOpenVpn.isRunning) TartarusOpenVpn.disconnect(this)
         val intent = VpnService.prepare(this)
-        if (intent == null) startFreeGateVpn() else requestVpnPermissionForOpenVpn.launch(intent)
+        if (intent == null) startFreeGateVpn() else requestVpnPermissionForFreeGate.launch(intent)
     }
 
     private fun startFreeGateVpn() {
         val server = selectedFreeGateServer() ?: return
-        TartarusOpenVpn.connect(this, server)
+        // The SoftEther service opens this activity from its
+        // notification; without it the module falls back to the
+        // reference app's activity class, which does not exist here.
+        SoftEtherVpnService.notificationTargetActivity = MainActivity::class.java
+        TartarusSoftEther.connect(this, server)
     }
 
     /** The selected FreeGate server, or the first one when nothing is selected yet. */
