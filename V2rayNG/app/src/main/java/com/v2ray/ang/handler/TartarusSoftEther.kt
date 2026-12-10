@@ -187,7 +187,23 @@ object TartarusSoftEther {
             // more packets; the gain is a tunnel that actually passes
             // traffic.
             mtu = 1300,
-            useTcp = true,
+            // Tartarus Portal: useTcp = false, NOT true. useTcp only
+            // controls whether UDP acceleration (RUDP) is set up for DATA
+            // after login — the initial handshake still goes over TCP 443
+            // + TLS either way. With useTcp = true the native code skips
+            // RUDP entirely ("TCP mode - skipping RUDP initialization"),
+            // so ALL data rides TCP inside TCP: TCP-over-TCP meltdown.
+            // That is what Matin saw on video (build 22/23): the app
+            // shows Connected, a few hundred bytes move, then throughput
+            // freezes at 0 bit/s and DNS fails (NXDOMAIN) because no
+            // return packet ever arrives — while the official Windows
+            // client works with the same configs because it uses UDP
+            // acceleration. With useTcp = false the module negotiates
+            // RUDP with the server after login and data flows over UDP;
+            // if the server has no RUDP or UDP is blocked, the send path
+            // falls back to TCP automatically, so this degrades
+            // gracefully instead of failing.
+            useTcp = false,
             authMethod = AuthMethod.AUTO,
             connectTimeoutMs = CONNECT_TIMEOUT_MS.toInt(),
             clientProductName = "Tartarus Portal",
