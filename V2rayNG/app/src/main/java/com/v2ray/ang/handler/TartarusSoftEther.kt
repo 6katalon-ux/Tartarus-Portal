@@ -204,6 +204,18 @@ object TartarusSoftEther {
             // falls back to TCP automatically, so this degrades
             // gracefully instead of failing.
             useTcp = false,
+            // Tartarus Portal: fullDuplex = true, NOT auto. The module's
+            // DuplexModeSelector auto-resolves to HALF-duplex on a
+            // cellular link (separate TX and RX connections) unless the
+            // device has 4+ cores, 4+ GB RAM and a "strong" link. On
+            // Matin's phone it picked half-duplex, and the RX connection
+            // never delivers: data goes UP (496 B / 1.2 KB) but 0 B comes
+            // DOWN — exactly the stall in his video, on the SAME mobile
+            // network where the official SoftEther client (full-duplex,
+            // all connections BOTH) works fine. Forcing full-duplex makes
+            // the module behave like the official client. If a device is
+            // too weak for it, the cost is extra CPU, not a broken tunnel.
+            fullDuplex = true,
             authMethod = AuthMethod.AUTO,
             connectTimeoutMs = CONNECT_TIMEOUT_MS.toInt(),
             clientProductName = "Tartarus Portal",

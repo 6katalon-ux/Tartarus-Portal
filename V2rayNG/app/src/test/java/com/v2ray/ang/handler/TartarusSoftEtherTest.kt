@@ -79,6 +79,11 @@ class TartarusSoftEtherTest {
         // TCP — TCP-over-TCP meltdown (Connected, a few hundred bytes,
         // then 0 bit/s and NXDOMAIN, as Matin showed on video).
         assertFalse(config.useTcp, "FreeGate uses UDP acceleration for data, TCP only for handshake")
+        // fullDuplex = true: the module's auto-selector picks HALF-duplex
+        // (separate TX/RX connections) on a cellular link, and the RX
+        // connection never delivers — data goes up but 0 B comes down.
+        // The official client uses full-duplex (all connections BOTH).
+        assertEquals(true, config.fullDuplex, "FreeGate forces full-duplex like the official client")
         assertEquals(server.name, config.sessionName)
         assertEquals("Tartarus Portal", config.clientProductName)
         assertEquals("10.21.0.2", config.localAddress)
