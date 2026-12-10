@@ -1,0 +1,92 @@
+package com.v2ray.ang.handler
+
+import com.v2ray.ang.BuildConfig
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * SoftEther diagnostics for the FreeGate stall (build 25 did NOT fix it).
+ *
+ * Matin tested 1.0.7 on 2026-12-10: Croatia connected, Telegram loaded
+ * for a moment, then the connection went to 0-0. The full-duplex fix was
+ * verified to be IN the build, so the half-duplex theory was wrong.
+ * Four blind fixes have now failed (MTU, DNS, UDP acceleration,
+ * full-duplex), so no more guessing: this screen shows the module's own
+ * log lines so Matin can copy them and send them to Muse, who can then
+ * see what the module is actually doing (RUDP negotiated? full-duplex
+ * active? receive returning 0 or erroring? keepalive/reconnect loop?).
+ *
+ * An app can read its OWN logcat without any special permission
+ * (Android restricts an app to its own process's logs), and the
+ * SoftEther module logs from this same process, so `logcat -d` from
+ * inside the app sees exactly the lines Muse needs. Nothing leaves
+ * the phone except what Matin copies and sends himself.
+ */
+object TartarusDiagnostics {
+
+    /** Keep at most this many matching lines; the newest matter most. */
+    const val MAX_LINES = 300
+
+    /** Logcat lines kept: only lines mentioning the SoftEther data path. */
+    private val KEYWORDS = listOf(
+        "softether",
+        "rudp",
+        "duplex",
+        "tartarus",
+        "dhcp",
+        "keepalive",
+        "connectioncontroller",
+        "nat-t"
+    )
+
+    /**
+     * Pure filter, unit-tested: keep lines mentioning the SoftEther data
+     * path (case-insensitive), newest [MAX_LINES] of them.
+     */
+    fun filterDiagnosticLines(lines: List<String>): List<String> {
+        val kept = lines.filter { line ->
+            val lower = line.lowercase(Locale.US)
+            KEYWORDS.any { lower.contains(it) }
+        }
+        return kept.takeLast(MAX_LINES)
+    }
+
+    /**
+     * Collect a diagnostics report: a header (app version, time, the
+     * exact SoftEther config this build uses, current state) plus the
+     * module's recent log lines. Runs `logcat -d -t 800` and filters it;
+     * if logcat fails, the header is still returned with the error.
+     * Call off the main thread (the dialog does this on Dispatchers.IO).
+     */
+    fun collect(softEtherState: TartarusSoftEther.SoftEtherState): String {
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val stateText = when (val se = softEtherState) {
+            is TartarusSoftEther.SoftEtherState.Connecting -> "Connecting(${se.serverName} · ${se.detail})"
+            is TartarusSoftEther.SoftEtherState.Connected -> "Connected(${se.serverName})"
+            is TartarusSoftEther.SoftEtherState.Failed -> "Failed(${se.detail})"
+            else -> "Idle"
+        }
+        val header = buildString {
+            appendLine("Tartarus Portal diagnostics — $time")
+            appendLine("App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("SoftEther state: $stateText")
+            appendLine("SoftEther config: useTcp=false, fullDuplex=true, MTU=1300, DNS=8.8.8.8/8.8.4.4, port=443, hub=vpngate")
+            appendLine("Copy this whole text and send it to Muse.")
+            appendLine("---")
+        }
+        val rawLines = try {
+            val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "800"))
+            BufferedReader(InputStreamReader(process.inputStream)).use { it.readLines() }
+        } catch (e: Exception) {
+            return header + "logcat failed: ${e.message}\n"
+        }
+        val kept = filterDiagnosticLines(rawLines)
+        if (kept.isEmpty()) {
+            return header + "No SoftEther log lines yet — connect once, then open this again.\n"
+        }
+        return header + kept.joinToString("\n") + "\n"
+    }
+}

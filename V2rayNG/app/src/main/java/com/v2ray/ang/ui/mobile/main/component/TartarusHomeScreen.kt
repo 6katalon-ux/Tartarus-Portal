@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -32,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -46,17 +49,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.handler.TartarusDiagnostics
 import com.v2ray.ang.handler.TartarusFreeGate
 import com.v2ray.ang.handler.TartarusFreeGate.FreeGateRegion
 import com.v2ray.ang.handler.TartarusSoftEther
@@ -65,6 +73,8 @@ import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
 import com.v2ray.ang.vm.PanelSyncState
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // Tartarus Portal (Design 3, the mockup Matin picked): a deep navy header
 // with the white wordmark + shield only (the status line moved next to
@@ -228,6 +238,7 @@ fun TartarusHomeScreen(
                     selectedId = selectedFreeServerId,
                     panelSyncState = panelSyncState,
                     devicePing = freeServerDevicePing,
+                    softEtherState = softEtherState,
                     onSelect = { id -> mainViewModel.selectFreeServer(id) },
                     onRefresh = { mainViewModel.refreshPanelServers() },
                     onTest = { mainViewModel.testAllFreeServers() }
@@ -613,6 +624,7 @@ private fun TartarusFreeGateTab(
     selectedId: String?,
     panelSyncState: PanelSyncState,
     devicePing: Map<String, Long>,
+    softEtherState: TartarusSoftEther.SoftEtherState,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
     onTest: () -> Unit
@@ -620,6 +632,7 @@ private fun TartarusFreeGateTab(
     var query by rememberSaveable { mutableStateOf("") }
     // -1 = all regions; otherwise the FreeGateRegion ordinal.
     var regionOrdinal by rememberSaveable { mutableIntStateOf(-1) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     val region = FreeGateRegion.entries.getOrNull(regionOrdinal)
     val groups = remember(freeServers, query, region) {
         TartarusFreeGate.groupFreeServers(freeServers, query, region)
@@ -699,6 +712,19 @@ private fun TartarusFreeGateTab(
                     .clickable(onClick = onTest)
                     .padding(end = 16.dp)
             )
+            // Diagnostics opens the SoftEther log screen (build 26):
+            // build 25 (full-duplex) did NOT fix the stall, so instead
+            // of another blind fix Matin copies the module's own log
+            // lines from here and sends them to Muse.
+            Text(
+                text = stringResource(R.string.tartarus_diagnostics),
+                color = TartarusNavy,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clickable(onClick = { showDiagnostics = true })
+                    .padding(end = 16.dp)
+            )
             if (panelSyncState == PanelSyncState.Refreshing) {
                 Text(
                     text = stringResource(R.string.tartarus_panel_refreshing),
@@ -759,6 +785,108 @@ private fun TartarusFreeGateTab(
                             onSelect = onSelect
                         )
                     }
+                }
+            }
+        }
+    }
+    if (showDiagnostics) {
+        TartarusDiagnosticsDialog(
+            softEtherState = softEtherState,
+            onClose = { showDiagnostics = false }
+        )
+    }
+}
+
+/**
+ * SoftEther diagnostics dialog (build 26): shows the module's own log
+ * lines plus the exact config this build uses, so Matin can copy the
+ * whole text and send it to Muse. Build 25 (full-duplex) did NOT fix
+ * the stall, so this is the diagnostic step, not another blind fix.
+ * Collection runs on Dispatchers.IO (logcat is a subprocess read);
+ * the dialog re-collects when the SoftEther state changes or Refresh
+ * is tapped. Copy puts the text on the clipboard and toasts.
+ */
+@Composable
+private fun TartarusDiagnosticsDialog(
+    softEtherState: TartarusSoftEther.SoftEtherState,
+    onClose: () -> Unit
+) {
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+    var text by remember { mutableStateOf("") }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(softEtherState, refreshKey) {
+        text = withContext(Dispatchers.IO) {
+            TartarusDiagnostics.collect(softEtherState)
+        }
+    }
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(520.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.White)
+                .padding(16.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.tartarus_diagnostics_title),
+                color = TartarusInk,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(TartarusSearchBg)
+                    .verticalScroll(rememberScrollState())
+                    .padding(8.dp)
+            ) {
+                Text(
+                    text = text,
+                    color = TartarusInk,
+                    fontSize = 11.sp
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    onClick = {
+                        clipboardManager.setText(AnnotatedString(text))
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.tartarus_diagnostics_copied),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.tartarus_diagnostics_copy),
+                        color = TartarusNavy,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                TextButton(onClick = { refreshKey++ }) {
+                    Text(
+                        text = stringResource(R.string.tartarus_diagnostics_refresh),
+                        color = TartarusNavy,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                TextButton(onClick = onClose) {
+                    Text(
+                        text = stringResource(R.string.tartarus_diagnostics_close),
+                        color = TartarusNavy,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

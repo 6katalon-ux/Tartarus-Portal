@@ -36,6 +36,12 @@
     <string name="tartarus_freegate_count">%1$d سرور</string>
     <string name="tartarus_freegate_no_match">سروری با این جستجو پیدا نشد</string>
     <string name="tartarus_share_server">اشتراک‌گذاری سرور</string>
+    <string name="tartarus_diagnostics">تشخیص</string>
+    <string name="tartarus_diagnostics_title">گزارش SoftEther</string>
+    <string name="tartarus_diagnostics_copy">کپی</string>
+    <string name="tartarus_diagnostics_copied">کپی شد — برام بفرست</string>
+    <string name="tartarus_diagnostics_refresh">تازه‌سازی</string>
+    <string name="tartarus_diagnostics_close">بستن</string>
     <string name="app_widget_name">تعویض</string>
     <string name="app_tile_name">تعویض</string>
     <string name="app_tile_first_use">برای اولین استفاده از این قابلیت، لطفاً ابتدا از داخل برنامه یک سرور اضافه کنید</string>

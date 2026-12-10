@@ -36,6 +36,12 @@
     <string name="tartarus_freegate_count">%1$d servers</string>
     <string name="tartarus_freegate_no_match">No servers match the search</string>
     <string name="tartarus_share_server">Share server</string>
+    <string name="tartarus_diagnostics">Diagnostics</string>
+    <string name="tartarus_diagnostics_title">SoftEther Diagnostics</string>
+    <string name="tartarus_diagnostics_copy">Copy</string>
+    <string name="tartarus_diagnostics_copied">Copied — send it to Muse</string>
+    <string name="tartarus_diagnostics_refresh">Refresh</string>
+    <string name="tartarus_diagnostics_close">Close</string>
     <string name="app_widget_name">Alternar</string>
     <string name="app_tile_name">Alternar</string>
     <string name="app_tile_first_use">Adicione um perfil no app antes de usar este recurso.</string>
