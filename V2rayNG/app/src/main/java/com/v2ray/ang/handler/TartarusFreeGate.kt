@@ -87,7 +87,18 @@ object TartarusFreeGate {
         region: FreeGateRegion?,
     ): List<FreeGateCountryGroup> {
         val q = query.trim().lowercase()
-        val filtered = servers.filter { server ->
+        // The FreeGate LazyColumn uses server id as its item key, so a
+        // duplicate id crashes the app on scroll (IllegalArgumentException:
+        // Key ... was already used). VPN Gate can list the same host/IP
+        // twice (two server entries behind one IP — live 2026-12-10:
+        // 109.68.187.94 appeared twice, both RU), and the panel derives
+        // the id from the hostname, so those rows share an id. The panel
+        // dedupes too, but a stale cached list can still carry one — so
+        // drop duplicates here as well, keeping the first (highest-score)
+        // entry. This makes the tab immune to duplicate ids from any
+        // source.
+        val deduped = servers.distinctBy { it.id }
+        val filtered = deduped.filter { server ->
             (region == null || regionOfCountry(server.countryCode) == region) &&
                 (q.isEmpty() ||
                     server.name.lowercase().contains(q) ||

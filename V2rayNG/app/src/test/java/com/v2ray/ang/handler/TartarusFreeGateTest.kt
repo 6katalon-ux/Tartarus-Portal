@@ -111,6 +111,25 @@ class TartarusFreeGateTest {
     }
 
     @Test
+    fun duplicateIdsAreDedupedKeepingFirst() {
+        // Live 2026-12-10: VPN Gate listed 109.68.187.94 twice (two
+        // server entries behind one IP) and the panel derives the id
+        // from the hostname, so both rows shared an id. The FreeGate
+        // LazyColumn uses id as its item key, so the duplicate crashed
+        // the app on scroll (Key ... was already used). The tab must
+        // never show the same id twice, whatever the feed sends.
+        val servers = listOf(
+            freeServer("vg-109-68-187-94", "vpn774748764", "Russian Federation", "RU", ping = 21),
+            freeServer("vg-109-68-187-94", "vpn814872525", "Russian Federation", "RU", ping = 21),
+            freeServer("jp-1", "Japan 1", "Japan", "JP", ping = 100),
+        )
+        val groups = TartarusFreeGate.groupFreeServers(servers, "", null)
+        val ids = groups.flatMap { it.servers }.map { it.id }
+        assertEquals(listOf("vg-109-68-187-94", "jp-1"), ids)
+        assertEquals("vpn774748764", groups.flatMap { it.servers }.first().name)
+    }
+
+    @Test
     fun flagEmojiForCountryCode() {
         assertEquals("🇸🇪", TartarusFreeGate.countryFlagEmoji("SE"))
         assertEquals("🇯🇵", TartarusFreeGate.countryFlagEmoji("jp"))
