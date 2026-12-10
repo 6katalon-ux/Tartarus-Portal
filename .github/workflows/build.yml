@@ -84,6 +84,20 @@ jobs:
       run: |
         sudo apt-get update && sudo apt-get install -y swig cmake
 
+    # Tartarus Portal: the SoftEther native build needs prebuilt OpenSSL.
+    # The module's CMake expects libssl.a/libcrypto.a in
+    # V2rayNG/softether/src/main/jniLibs/<ABI>/ and the generated
+    # openssl/configuration.h in the openssl submodule — both are produced
+    # by the module's own build-openssl-android.sh (Configure + make).
+    # Without this step the CMake build fails with
+    # "fatal error: 'openssl/configuration.h' file not found" (build 19).
+    # It builds OpenSSL for all 4 ABIs with NDK 29 (matching the
+    # module's ndkVersion) and adds several minutes to the build.
+    - name: Build OpenSSL for SoftEther
+      run: |
+        export ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/29.0.14206865
+        bash V2rayNG/softether/src/main/cpp/build-openssl-android.sh
+
     - name: Restore cached libhevtun
       id: cache-libhevtun-restore
       uses: actions/cache/restore@v6
