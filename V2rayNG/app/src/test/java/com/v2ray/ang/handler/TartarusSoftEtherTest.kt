@@ -2,7 +2,6 @@ package com.v2ray.ang.handler
 
 import com.v2ray.ang.handler.TartarusSoftEther.SoftEtherState
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import vn.unlimit.softether.model.AuthMethod
@@ -73,12 +72,14 @@ class TartarusSoftEtherTest {
         assertEquals("vpn", config.password)
         assertEquals("vpngate", config.virtualHub)
         assertEquals(AuthMethod.AUTO, config.authMethod)
-        // useTcp = false: the initial handshake still goes over TCP 443
-        // + TLS; useTcp only gates UDP acceleration (RUDP) for DATA after
-        // login. With true, RUDP is skipped and all data rides TCP inside
-        // TCP — TCP-over-TCP meltdown (Connected, a few hundred bytes,
-        // then 0 bit/s and NXDOMAIN, as Matin showed on video).
-        assertFalse(config.useTcp, "FreeGate uses UDP acceleration for data, TCP only for handshake")
+        // useTcp = true (build 28): force the DATA channel onto TCP,
+        // disabling UDP acceleration (RUDP). The build-27 diagnostics log
+        // (2026-12-11, public-vpn-88) showed full-duplex active, RUDP
+        // negotiated + initialized, DHCP OK, keepalives received — yet
+        // user data sent=694 (9 pkts), received=0. Data sent via UDP
+        // vanishes with no TCP fallback. TCP-only + full-duplex + pinned
+        // DNS is the untested combination that isolates RUDP/UDP.
+        assertTrue(config.useTcp, "FreeGate forces TCP data channel, RUDP disabled")
         // fullDuplex = true: the module's auto-selector picks HALF-duplex
         // (separate TX/RX connections) on a cellular link, and the RX
         // connection never delivers — data goes up but 0 B comes down.

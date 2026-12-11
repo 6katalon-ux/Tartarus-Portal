@@ -187,23 +187,36 @@ object TartarusSoftEther {
             // more packets; the gain is a tunnel that actually passes
             // traffic.
             mtu = 1300,
-            // Tartarus Portal: useTcp = false, NOT true. useTcp only
-            // controls whether UDP acceleration (RUDP) is set up for DATA
-            // after login — the initial handshake still goes over TCP 443
-            // + TLS either way. With useTcp = true the native code skips
-            // RUDP entirely ("TCP mode - skipping RUDP initialization"),
-            // so ALL data rides TCP inside TCP: TCP-over-TCP meltdown.
-            // That is what Matin saw on video (build 22/23): the app
-            // shows Connected, a few hundred bytes move, then throughput
-            // freezes at 0 bit/s and DNS fails (NXDOMAIN) because no
-            // return packet ever arrives — while the official Windows
-            // client works with the same configs because it uses UDP
-            // acceleration. With useTcp = false the module negotiates
-            // RUDP with the server after login and data flows over UDP;
-            // if the server has no RUDP or UDP is blocked, the send path
-            // falls back to TCP automatically, so this degrades
-            // gracefully instead of failing.
-            useTcp = false,
+            // Tartarus Portal: useTcp = true (build 28), forcing the
+            // DATA channel onto TCP and disabling UDP acceleration
+            // (RUDP). The handshake goes over TCP 443 + TLS either way;
+            // useTcp only gates whether RUDP is set up for data after
+            // login. History: builds 20-23 had useTcp = true and stalled
+            // (but with half-duplex auto-selected and DNS unpinned —
+            // confounds). Build 24 flipped to false (RUDP) on the
+            // TCP-over-TCP-meltdown theory; build 25 added full-duplex;
+            // both still stalled. The build-27 diagnostics log Matin
+            // sent on 2026-12-11 (public-vpn-88) finally shows why this
+            // is the next experiment: full-duplex IS active ("Duplex
+            // override=true", "Duplex mode: FULL"), RUDP IS negotiated
+            // and initialized ("server supports UDP acceleration (v2)",
+            // "RUDP client initialized successfully"), both sockets are
+            // protected, DHCP succeeds, keepalives are received (session
+            // alive) — yet user data is sent=694 bytes (9 pkts),
+            // received=0. Everything up to CONNECTED works; only the
+            // data plane is dead. The send path prefers RUDP and only
+            // falls back to TCP on a send FAILURE or when
+            // rudp_is_send_ready sees no recent UDP reception — if UDP
+            // packets leave but responses never return (Iran filters UDP
+            // return traffic; the module's own benchmarks rank RUDP
+            // lowest/unreliable), data vanishes with no fallback. Forcing
+            // TCP-only data (with full-duplex + pinned DNS, a combination
+            // never tested) removes RUDP entirely: if data flows, RUDP/UDP
+            // was the culprit; if it still stalls, the fault is deeper
+            // (multi-connection/session/TUN) and the diagnostics log will
+            // show it. TCP-over-TCP costs throughput under loss, but that
+            // is a degradation, not the total 0-received stall seen here.
+            useTcp = true,
             // Tartarus Portal: fullDuplex = true, NOT auto. The module's
             // DuplexModeSelector auto-resolves to HALF-duplex on a
             // cellular link (separate TX and RX connections) unless the
