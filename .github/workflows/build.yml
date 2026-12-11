@@ -19,6 +19,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # contents: write lets the publish step create a GitHub Release and
+    # upload the APK as a release asset (see that step for why artifacts
+    # are no longer used).
+    permissions:
+      contents: write
     env:
       # The latest stable release, as aether's own release workflow builds with. The libaether
       # cache is keyed by the rustc it installs, so a new stable release builds the core afresh.
@@ -280,6 +285,10 @@ jobs:
     - name: Upload unit-test results on failure
       uses: actions/upload-artifact@v7
       if: ${{ failure() }}
+      # Artifact storage quota is exhausted for this billing cycle (see
+      # the publish step below), so this upload currently cannot succeed;
+      # don't let its failure add noise on top of the real test failure.
+      continue-on-error: true
       with:
         name: unit-test-results
         path: |
@@ -308,22 +317,31 @@ jobs:
         done
         exit $status
 
-    # Only the arm64-v8a APK is uploaded. The free plan includes just
-    # 0.5 GB of Actions storage; uploading all four APKs (~1 GB per
-    # build: arm64 163 MB + armeabi 160 MB + x86 298 MB + universal
-    # 441 MB) blew through it within days (GitHub warned 2026-12-11 at
-    # 100% used; 14 GB of old artifacts were deleted by hand). Matin's
-    # phone is arm64-v8a; the other APKs are still built and verified
-    # above, just not stored. retention-days caps how long even this
-    # one is kept. Re-add the other uploads only with paid storage or
-    # a release flow that stores APKs elsewhere.
-    - name: Upload arm64-v8a APK
-      uses: actions/upload-artifact@v7
-      if: ${{  success() }}
-      with:
-        name: arm64-v8a
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*arm64-v8a*.apk
-        retention-days: 7
+    # The APK is published as a GitHub Release asset, NOT an Actions
+    # artifact. The free plan includes just 0.5 GB of Actions storage;
+    # uploading four APKs per build (~1 GB) exhausted it within days
+    # (GitHub warned 2026-12-11; 14 GB of old artifacts were deleted,
+    # leaving ~228 MB, yet uploads still fail with "Artifact storage
+    # quota has been hit" — enforcement follows the billing cycle,
+    # which resets 2027-01-01). Release assets do not count toward
+    # Actions storage, so this route works now and stays free. Only
+    # arm64-v8a is published (Matin's phone); the other APKs are still
+    # built and native-lib-verified above, just not stored. One
+    # prerelease per versionName (tag v<version>); re-runs overwrite
+    # the asset via --clobber.
+    - name: Publish arm64-v8a APK to GitHub Release
+      if: ${{ success() }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        VERSION=$(grep 'versionName' V2rayNG/app/build.gradle.kts | grep -oP '"\K[0-9]+\.[0-9]+\.[0-9]+' | tail -1)
+        TAG="v$VERSION"
+        APK=$(ls V2rayNG/app/build/outputs/apk/*/debug/*arm64-v8a*.apk | head -1)
+        echo "Publishing $APK as release $TAG"
+        gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Tartarus Portal $TAG" --notes "Debug build (arm64-v8a). Based On PattNG By Patterniha."
+        gh release upload "$TAG" "$APK" --clobber
+        gh release view "$TAG" --json url --jq .url
 
   sign-and-release:
     needs: build
