@@ -285,6 +285,7 @@ jobs:
         path: |
           ${{ github.workspace }}/V2rayNG/app/build/test-results/testPlaystoreDebugUnitTest/
           ${{ github.workspace }}/V2rayNG/app/build/reports/tests/testPlaystoreDebugUnitTest/
+        retention-days: 7
     
     - name: Check the native libraries in the APKs
       run: |
@@ -307,33 +308,22 @@ jobs:
         done
         exit $status
 
+    # Only the arm64-v8a APK is uploaded. The free plan includes just
+    # 0.5 GB of Actions storage; uploading all four APKs (~1 GB per
+    # build: arm64 163 MB + armeabi 160 MB + x86 298 MB + universal
+    # 441 MB) blew through it within days (GitHub warned 2026-12-11 at
+    # 100% used; 14 GB of old artifacts were deleted by hand). Matin's
+    # phone is arm64-v8a; the other APKs are still built and verified
+    # above, just not stored. retention-days caps how long even this
+    # one is kept. Re-add the other uploads only with paid storage or
+    # a release flow that stores APKs elsewhere.
     - name: Upload arm64-v8a APK
       uses: actions/upload-artifact@v7
       if: ${{  success() }}
       with:
         name: arm64-v8a
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*arm64-v8a*.apk
-
-    - name: Upload armeabi-v7a APK
-      uses: actions/upload-artifact@v7
-      if: ${{  success() }}
-      with:
-        name: armeabi-v7a
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*armeabi-v7a*.apk
-
-    - name: Upload x86 APK
-      uses: actions/upload-artifact@v7
-      if: ${{  success() }}
-      with:
-        name: x86-apk
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*x86*.apk
-
-    - name: Upload universal APK
-      uses: actions/upload-artifact@v7
-      if: ${{ success() }}
-      with:
-        name: universal-apk
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*universal*.apk
+        retention-days: 7
 
   sign-and-release:
     needs: build

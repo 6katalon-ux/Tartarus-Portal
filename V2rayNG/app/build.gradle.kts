@@ -17,8 +17,8 @@ android {
         applicationId = "com.tartarus.portal"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1010
-        versionName = (project.findProperty("pattngVersion") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.10"
+        versionCode = 1011
+        versionName = (project.findProperty("pattngVersion") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.11"
 
         // Tartarus Portal: the ics-openvpn submodule declares the
         // "implementation" and "ovpnimpl" flavor dimensions; match them

@@ -36,6 +36,7 @@
     <string name="tartarus_freegate_count">%1$d سرور</string>
     <string name="tartarus_freegate_no_match">سروری با این جستجو پیدا نشد</string>
     <string name="tartarus_share_server">اشتراک‌گذاری سرور</string>
+    <string name="tartarus_based_on">Based On PattNG By Patterniha</string>
     <string name="tartarus_diagnostics">تشخیص</string>
     <string name="tartarus_diagnostics_title">گزارش SoftEther</string>
     <string name="tartarus_diagnostics_copy">کپی</string>

@@ -321,10 +321,14 @@ fun TartarusHomeScreen(
     }
 }
 
-/** The navy header: a white shield and the wordmark only. The status
- * line used to live here; it moved next to the connect button
- * ([TartarusStatusPill]) so the header stays clean and the title is
- * never clipped by the status bar (see `statusBarsPadding` above). */
+/** The navy header: a white shield, the wordmark, and the credit line
+ * under it. The status line used to live here; it moved next to the
+ * connect button ([TartarusStatusPill]) so the header stays clean and
+ * the title is never clipped by the status bar (see
+ * `statusBarsPadding` above). The credit line is Matin's promise to
+ * Patterniha, the PattNG creator: Tartarus Portal is never published
+ * without citing its source, so the credit sits always-visible under
+ * the title on every tab. */
 @Composable
 private fun TartarusNavyHeader(
     modifier: Modifier = Modifier
@@ -343,15 +347,22 @@ private fun TartarusNavyHeader(
             modifier = Modifier.size(40.dp)
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = stringResource(R.string.app_name).uppercase(Locale.ROOT),
-            color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp,
-            maxLines = 1,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.app_name).uppercase(Locale.ROOT),
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                maxLines = 1
+            )
+            Text(
+                text = stringResource(R.string.tartarus_based_on),
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
     }
 }
 

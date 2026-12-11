@@ -36,6 +36,7 @@
     <string name="tartarus_freegate_count">%1$d servers</string>
     <string name="tartarus_freegate_no_match">No servers match the search</string>
     <string name="tartarus_share_server">Share server</string>
+    <string name="tartarus_based_on">Based On PattNG By Patterniha</string>
     <string name="tartarus_diagnostics">Diagnostics</string>
     <string name="tartarus_diagnostics_title">SoftEther Diagnostics</string>
     <string name="tartarus_diagnostics_copy">Copy</string>
