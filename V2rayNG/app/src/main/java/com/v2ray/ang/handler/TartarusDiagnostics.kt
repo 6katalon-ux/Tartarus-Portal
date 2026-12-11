@@ -90,7 +90,7 @@ object TartarusDiagnostics {
             appendLine("Tartarus Portal diagnostics — $time")
             appendLine("App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("SoftEther state: $stateText")
-            appendLine("SoftEther config: useTcp=true, maxConn=1, fullDuplex=true, MTU=1300, DNS=8.8.8.8/8.8.4.4, port=443, hub=vpngate")
+            appendLine("SoftEther config: useTcp=true, maxConn=1, udpRace=off, fullDuplex=true, MTU=1300, DNS=8.8.8.8/8.8.4.4, port=443, hub=vpngate")
             appendLine("Copy this whole text and send it to Muse.")
             appendLine("---")
         }

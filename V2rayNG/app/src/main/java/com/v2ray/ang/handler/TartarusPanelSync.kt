@@ -21,8 +21,10 @@ import kotlinx.coroutines.withContext
  * Tartarus Portal: fetches the server list from the Phantom VPN admin panel and
  * turns it into PattNG profiles.
  *
- * The panel is the web admin Matin already uses:
- * https://phantom-vpn.6666m.workers.dev/ — its GET /api/config is public (no
+ * The panel is the web admin Matin already uses. The app reaches it through
+ * https://tartarus.cv/ (Matin's domain on the Holland server, reverse-proxying
+ * to the panel Worker) because workers.dev is filtered in Iran and the list
+ * must refresh without a VPN (2026-12-11). Its GET /api/config is public (no
  * login), so the app can fetch it directly. Each premium server is the exact
  * proxy URI Matin pasted (vless:// / trojan:// / vmess:// ...), stored
  * verbatim in the entry's `uri` field, and the app imports that URI directly
@@ -45,7 +47,7 @@ import kotlinx.coroutines.withContext
 object TartarusPanelSync {
 
     /** The panel endpoint. Public — no auth, the app has no login. */
-    const val PANEL_CONFIG_URL = "https://phantom-vpn.6666m.workers.dev/api/config"
+    const val PANEL_CONFIG_URL = "https://tartarus.cv/api/config"
 
     /** The subscription group the panel-fetched premium servers live in. */
     const val PANEL_GROUP_ID = "tartarus-panel"

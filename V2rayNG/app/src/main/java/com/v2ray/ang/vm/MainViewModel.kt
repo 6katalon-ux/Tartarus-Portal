@@ -50,6 +50,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -289,6 +290,18 @@ class MainViewModel(
         collectServiceEvents()
         setupGroupTab()
         refreshPanelServers()
+        // Tartarus Portal: keep the server list fresh while the app is
+        // open — VPN Gate relays come and go, so re-fetch the panel
+        // config every 10 minutes (Matin, 2026-12-11). A failed fetch
+        // keeps the cached list, exactly like a manual refresh.
+        viewModelScope.launch {
+            while (true) {
+                delay(PANEL_AUTO_REFRESH_MS)
+                if (_panelSyncState.value != PanelSyncState.Refreshing) {
+                    refreshPanelServers()
+                }
+            }
+        }
         // Tartarus Portal: listen to the OpenVPN engine's status
         // broadcasts so the home shows the real FreeGate state.
         TartarusOpenVpn.register(application)
@@ -1432,6 +1445,9 @@ class MainViewModel(
     companion object {
         private const val SEARCH_QUERY_KEY = "main_search_query"
         private const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+
+        /** Tartarus Portal: panel auto-refresh cadence while the app is open. */
+        private const val PANEL_AUTO_REFRESH_MS = 10 * 60 * 1000L
 
         /**
          * PattNG: what becomes of a reading of a group numbered [number] when the one shown last is [lastShown], taken

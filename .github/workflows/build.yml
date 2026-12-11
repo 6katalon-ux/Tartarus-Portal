@@ -97,6 +97,22 @@ jobs:
       run: |
         python3 V2rayNG/gradle/patch-softether-single-connection.py
 
+    - name: Patch SoftEther no UDP race fallback
+      # When TCP+TLS connect fails, the module races NAT-T/DNS/ICMP UDP
+      # transports for up to the full 30 s connect timeout. For VPN Gate
+      # relays (public volunteers on TCP 443) that race can never
+      # succeed — a refused/no-route/blackholed TCP connect means the
+      # server is dead or filtered — it only leaves the UI stuck on
+      # "Connecting" (Matin's 2026-12-11 diagnostics log on 1.0.11).
+      # Matin directed removing the UDP fallback. No ConnectionConfig
+      # knob exists, so V2rayNG/gradle/patch-softether-no-udp-race.py
+      # patches the fallback block to fail fast with the TCP error.
+      # Only the CI working copy is patched; the submodule stays
+      # pristine. The script fails loudly unless exactly 1 occurrence
+      # of the block is replaced.
+      run: |
+        python3 V2rayNG/gradle/patch-softether-no-udp-race.py
+
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:
