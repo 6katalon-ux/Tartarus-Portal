@@ -76,6 +76,22 @@ jobs:
       run: |
         python3 V2rayNG/gradle/patch-softether-dns.py
 
+    - name: Patch SoftEther single connection (no multi-connection)
+      # The module requests 4 TCP connections per session and opens
+      # additional connections ~0.5 s after CONNECTED. Matin's build-28
+      # diagnostics log (2026-12-11, 1.0.9 TCP-only data) shows data
+      # flowing both ways for the first second, then both counters
+      # frozen while the additional connection's TLS handshake never
+      # completes: the pending additional connection wedges the data
+      # path in both directions. There is no ConnectionConfig knob for
+      # this, so V2rayNG/gradle/patch-softether-single-connection.py
+      # patches the two hardcoded max_connection=4 values (login PACK +
+      # client target) to 1. Only the CI working copy is patched; the
+      # submodule stays pristine. The script fails loudly unless
+      # exactly 1 occurrence of each line is replaced.
+      run: |
+        python3 V2rayNG/gradle/patch-softether-single-connection.py
+
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
       with:

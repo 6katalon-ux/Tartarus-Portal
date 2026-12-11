@@ -22,6 +22,13 @@ import java.util.Locale
  * path, so build 28 forces TCP-only data (useTcp=true) and widens this
  * capture (more keywords, longer logcat window, more lines) so the next
  * log shows the stats/additional-connection/reconnect behavior too.
+ * The 1.0.9 log he sent later that day (vpn706343823) showed progress
+ * and the next fault: data flowed both ways for the first second
+ * (sent=6414, received=1035 — RUDP really was eating data), then both
+ * counters froze while the module's additional connection (slot 0) hung
+ * mid-TLS-handshake. Build 29 therefore forces a single connection
+ * (maxConn=1 via a CI patch, like the DNS patch); this header records
+ * it so the next log proves the patch is in effect.
  *
  * An app can read its OWN logcat without any special permission
  * (Android restricts an app to its own process's logs), and the
@@ -83,7 +90,7 @@ object TartarusDiagnostics {
             appendLine("Tartarus Portal diagnostics — $time")
             appendLine("App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("SoftEther state: $stateText")
-            appendLine("SoftEther config: useTcp=true, fullDuplex=true, MTU=1300, DNS=8.8.8.8/8.8.4.4, port=443, hub=vpngate")
+            appendLine("SoftEther config: useTcp=true, maxConn=1, fullDuplex=true, MTU=1300, DNS=8.8.8.8/8.8.4.4, port=443, hub=vpngate")
             appendLine("Copy this whole text and send it to Muse.")
             appendLine("---")
         }
