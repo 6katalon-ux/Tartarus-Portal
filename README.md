@@ -8,7 +8,7 @@ Tartarus Portal فورکی از PattNG است که سرورهای پریمیوم
 
 ## دانلود
 
-آخرین نسخه‌ی امضاشده را از بخش [Releases](https://github.com/6katalon-ux/Tartarus-Portal/releases) دانلود کنید (نسخه‌ی arm64-v8a برای گوشی‌های اندرویدی جدید).
+آخرین نسخه‌ی امضاشده را از بخش [Releases](https://github.com/TartarusPortal/Tartarus-Portal/releases) دانلود کنید (نسخه‌ی arm64-v8a برای گوشی‌های اندرویدی جدید).
 
 ## چیزهایی که در Tartarus Portal اضافه شده
 
