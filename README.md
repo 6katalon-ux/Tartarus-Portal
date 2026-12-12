@@ -6,6 +6,10 @@ Personal fork of [PattNG](https://github.com/patterniha/PattNG) — v2rayNG fork
 
 Tartarus Portal فورکی از PattNG است که سرورهای پریمیوم و سرورهای رایگان FreeGate را به آن اضافه می‌کند.
 
+## دانلود
+
+آخرین نسخه‌ی امضاشده را از بخش [Releases](https://github.com/6katalon-ux/Tartarus-Portal/releases) دانلود کنید (نسخه‌ی arm64-v8a برای گوشی‌های اندرویدی جدید).
+
 ## چیزهایی که در Tartarus Portal اضافه شده
 
 - **تب Servers** — سرورهای پریمیوم؛ برای حفظ حریم خصوصی فقط اسم و پینگ نمایش داده می‌شود.
