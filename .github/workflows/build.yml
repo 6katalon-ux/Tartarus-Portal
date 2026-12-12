@@ -279,6 +279,11 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
+    - name: Free disk space
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/share/boost || true
+        df -h / | tail -1
+
     - name: Decode keystore
       env:
         KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -298,7 +303,9 @@ jobs:
         # The JVM unit tests are the only automated check of the Kotlin logic; a failure stops the
         # build before anything is assembled.
         ./gradlew :app:testPlaystoreDebugUnitTest
-        ./gradlew assembleRelease
+        # arm64-v8a only: the release publishes that APK, and building every
+        # ABI + universal exhausted the runner disk (1.0.14 first attempt).
+        ./gradlew assembleRelease -PABI_FILTERS=arm64-v8a
 
     # When the unit tests fail, the console log only names the test and the
     # exception; the full stack trace lives in the JUnit XML on the runner.
