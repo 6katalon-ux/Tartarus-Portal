@@ -56,6 +56,9 @@ object MmkvManager {
     private const val KEY_TARTARUS_FREE_SERVERS = "TARTARUS_FREE_SERVERS"
     private const val KEY_TARTARUS_FREE_SELECTED = "TARTARUS_FREE_SELECTED"
     private const val KEY_TARTARUS_APP_CONFIG = "TARTARUS_APP_CONFIG"
+    private const val KEY_TARTARUS_LICENSE_CODE = "TARTARUS_LICENSE_CODE"
+    private const val KEY_TARTARUS_LICENSE_STATUS = "TARTARUS_LICENSE_STATUS"
+    private const val KEY_TARTARUS_DEVICE_ID = "TARTARUS_DEVICE_ID"
 
     private val recoveryHandler = object : MMKVHandler {
         override fun onMMKVCRCCheckFail(mmapID: String) =
@@ -243,6 +246,54 @@ object MmkvManager {
     /** Tartarus Portal: reads the cached app remote-config JSON, or null. */
     fun decodeTartarusAppConfig(): String? {
         return mainStorage.decodeString(KEY_TARTARUS_APP_CONFIG)
+    }
+
+    /**
+     * Tartarus Portal: the license code the user entered in the Premium
+     * tab. Sent to the panel on refresh/heartbeat; without a valid code
+     * the panel serves only its free-tier premium servers.
+     */
+    fun encodeTartarusLicenseCode(code: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_LICENSE_CODE, code)
+    }
+
+    /** Tartarus Portal: reads the stored license code, or null. */
+    fun decodeTartarusLicenseCode(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_LICENSE_CODE)
+    }
+
+    /** Tartarus Portal: forgets the stored license code. */
+    fun clearTartarusLicenseCode() {
+        mainStorage.removeValueForKey(KEY_TARTARUS_LICENSE_CODE)
+    }
+
+    /**
+     * Tartarus Portal: caches the last license status JSON the panel
+     * returned, so the Premium tab shows the right state on launch
+     * before the first refresh answers.
+     */
+    fun encodeTartarusLicenseStatus(json: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_LICENSE_STATUS, json)
+    }
+
+    /** Tartarus Portal: reads the cached license status JSON, or null. */
+    fun decodeTartarusLicenseStatus(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_LICENSE_STATUS)
+    }
+
+    /**
+     * Tartarus Portal: the anonymous device id for the presence
+     * heartbeat (a random UUID generated once). It identifies an
+     * install for the online-users count only — no account, no
+     * hardware identifier.
+     */
+    fun encodeTartarusDeviceId(id: String): Boolean {
+        return mainStorage.encode(KEY_TARTARUS_DEVICE_ID, id)
+    }
+
+    /** Tartarus Portal: reads the stored device id, or null. */
+    fun decodeTartarusDeviceId(): String? {
+        return mainStorage.decodeString(KEY_TARTARUS_DEVICE_ID)
     }
 
     /**

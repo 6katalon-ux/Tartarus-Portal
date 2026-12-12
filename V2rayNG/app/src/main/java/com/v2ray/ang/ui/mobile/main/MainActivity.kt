@@ -216,6 +216,13 @@ open class MainActivity : HelperBaseComponentActivity() {
                 if (url.isNotBlank()) Utils.openUri(this, url)
                 return
             }
+            MainDestination.Support -> {
+                // Tartarus Portal: support URL from the admin panel
+                // (remote config); nothing opens until Matin sets it.
+                val url = TartarusPanelSync.cachedAppConfig().support_url
+                if (url.isNotBlank()) Utils.openUri(this, url)
+                return
+            }
         }
         settingsActivityLauncher.launch(intent)
     }

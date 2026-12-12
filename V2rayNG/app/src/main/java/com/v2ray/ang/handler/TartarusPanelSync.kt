@@ -14,8 +14,17 @@ import java.net.Socket
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Tartarus Portal: fetches the server list from the Phantom VPN admin panel and
@@ -24,14 +33,22 @@ import kotlinx.coroutines.withContext
  * The panel is the web admin Matin already uses. The app reaches it through
  * https://tartarus.cv/ (Matin's domain on the Holland server, reverse-proxying
  * to the panel Worker) because workers.dev is filtered in Iran and the list
- * must refresh without a VPN (2026-12-11). Its GET /api/config is public (no
- * login), so the app can fetch it directly. Each premium server is the exact
+ * must refresh without a VPN (2026-12-11). The app fetches the LITE config
+ * (GET /api/config-lite, a few KB): the full /api/config inlined every free
+ * server's .ovpn and reached 1.3 MB, which stalled half-loaded on Matin's
+ * filtered line; lite free entries are metadata + host only and the one
+ * .ovpn a connect needs is fetched on demand. Premium servers are gated by
+ * a license code (?license=): without a valid code the panel serves only
+ * the free-tier premium servers Matin marked — the rest never reach the
+ * device. Each premium server is the exact
  * proxy URI Matin pasted (vless:// / trojan:// / vmess:// ...), stored
  * verbatim in the entry's `uri` field, and the app imports that URI directly
  * through the existing [AngConfigManager.importBatchConfig] and the existing
  * VlessFmt/TrojanFmt/... parsers — no conversion, so nothing can be lost.
  * The free VPN Gate servers are cached on device and shown in the FreeGate
- * tab (list only — the OpenVPN engine is a later step).
+ * tab (SoftEther connects to the entry's `host`; OpenVPN fetches the .ovpn
+ * on demand). A presence heartbeat (POST /api/heartbeat, anonymous device
+ * id) powers the online-users count in the panel and the app.
  *
  * The sing-box `outbound` next to the URI is only a parsed preview for the
  * admin UI. It is NOT used to build a profile when `uri` exists: the old
@@ -46,8 +63,18 @@ import kotlinx.coroutines.withContext
  */
 object TartarusPanelSync {
 
-    /** The panel endpoint. Public — no auth, the app has no login. */
-    const val PANEL_CONFIG_URL = "https://tartarus.cv/api/config"
+    /**
+     * The lite panel endpoint (metadata-only free list, a few KB — the
+     * full config stalled on filtered lines). The stored license code,
+     * when one exists, rides along as ?license= (see [panelConfigUrl]).
+     */
+    const val PANEL_CONFIG_URL = "https://tartarus.cv/api/config-lite"
+
+    /** One free server's .ovpn, fetched on demand for the OpenVPN engine. */
+    const val PANEL_OVPN_URL = "https://tartarus.cv/api/vpngate/ovpn"
+
+    /** Presence heartbeat (online-users count; 5-minute TTL panel-side). */
+    const val PANEL_HEARTBEAT_URL = "https://tartarus.cv/api/heartbeat"
 
     /** The subscription group the panel-fetched premium servers live in. */
     const val PANEL_GROUP_ID = "tartarus-panel"
@@ -63,6 +90,9 @@ object TartarusPanelSync {
     /** A free VPN Gate server, as the FreeGate tab shows it. */
     data class FreeServer(
         val id: String,
+        /** The server host/IP (lite entries carry it; older cached
+         * entries may not — [freeServerRemote] falls back to the .ovpn). */
+        val host: String? = null,
         val name: String,
         val country: String,
         val countryCode: String,
@@ -71,14 +101,14 @@ object TartarusPanelSync {
         val proto: String?,
         /**
          * The server's .ovpn config, base64 (the panel's `ovpn_base64`).
-         * The OpenVPN engine decodes this when the server is connected;
-         * null for entries the panel served without a config.
+         * Lite entries do not carry it; the OpenVPN engine fetches it on
+         * demand ([fetchOvpnBase64]) when this is null.
          */
         val ovpnBase64: String? = null,
     )
 
     /**
-     * App remote-config, as the admin panel serves it in /api/config
+     * App remote-config, as the admin panel serves it in /api/config-lite
      * `app_config`: links Matin sets in the panel (Telegram channel,
      * support URL) that the app picks up on its next refresh — no app
      * update needed to change them. Empty until he sets them. Field
@@ -88,12 +118,66 @@ object TartarusPanelSync {
     data class TartarusAppConfig(
         val telegram_channel: String = "",
         val support_url: String = "",
+        /** Banner text shown under the header; empty hides it. */
+        val announcement: String = "",
+        /** Where the update banner sends the user; empty hides it. */
+        val update_url: String = "",
+        /** Newest released version; the update banner shows when this
+         * is newer than the running app. Empty hides it. */
+        val latest_version: String = "",
+        /**
+         * Tab visibility. Nullable on purpose: Gson bypasses Kotlin
+         * defaults for fields missing in an old cached JSON, so a
+         * non-null Boolean would deserialize as false and hide the tab
+         * for everyone upgrading. Null means "not set" = visible.
+         */
+        val show_freegate: Boolean? = null,
+        val show_masque: Boolean? = null,
+    ) {
+        /** FreeGate tab visible unless the panel explicitly hid it. */
+        val showFreeGate: Boolean get() = show_freegate != false
+
+        /** Masque tab visible unless the panel explicitly hid it. */
+        val showMasque: Boolean get() = show_masque != false
+    }
+
+    /**
+     * The panel's verdict on the stored license code, as served in the
+     * config's `license` block. [expiresAt] is epoch millis, null for a
+     * code without expiry (or no code at all).
+     */
+    data class LicenseStatus(
+        val valid: Boolean = false,
+        val label: String? = null,
+        val expiresAt: Long? = null,
     )
 
-    /** The /api/config shape — only the fields the app needs. */
+    /**
+     * Live panel status the home reads: license verdict, online-users
+     * count, and the app remote-config. Seeded from cache so the first
+     * frame already shows the right tabs/banner; [refreshFromPanel]
+     * and [sendHeartbeat] update it.
+     */
+    data class PanelStatus(
+        val license: LicenseStatus = LicenseStatus(),
+        val onlineUsers: Int = 0,
+        val appConfig: TartarusAppConfig = TartarusAppConfig(),
+    )
+
+    private val _status = MutableStateFlow(
+        PanelStatus(
+            license = cachedLicenseStatus(),
+            appConfig = cachedAppConfig(),
+        )
+    )
+    val status: StateFlow<PanelStatus> = _status.asStateFlow()
+
+    /** The /api/config-lite shape — only the fields the app needs. */
     private class PanelConfig {
         var version: Int = 0
         var warp_enabled: Boolean = false
+        var license: LicenseStatus? = null
+        var online_users: Int = 0
         var free: List<JsonObject>? = null
         var premium: List<JsonObject>? = null
         var app_config: TartarusAppConfig? = null
@@ -124,17 +208,38 @@ object TartarusPanelSync {
         }
     }
 
+    /** The stored license code, trimmed, or null when none is stored. */
+    fun storedLicenseCode(): String? =
+        MmkvManager.decodeTartarusLicenseCode()?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Stores (or, with a blank code, clears) the license code. */
+    fun storeLicenseCode(code: String) {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) {
+            MmkvManager.clearTartarusLicenseCode()
+        } else {
+            MmkvManager.encodeTartarusLicenseCode(trimmed)
+        }
+    }
+
+    /** The lite config URL, with the stored license code when one exists.
+     * Internal for unit tests. */
+    internal fun panelConfigUrl(licenseCode: String?): String {
+        val code = licenseCode?.trim()?.takeIf { it.isNotEmpty() } ?: return PANEL_CONFIG_URL
+        return "$PANEL_CONFIG_URL?license=${encode(code)}"
+    }
+
     /**
-     * Fetches /api/config and applies it. Returns the result on a successful
-     * fetch, or null when the fetch failed or the panel answered with
-     * something unusable — the caller then keeps the cached list and shows
-     * a short "could not refresh" state. Never throws, never wipes the
-     * stored servers on failure.
+     * Fetches /api/config-lite (with the stored license code) and applies
+     * it. Returns the result on a successful fetch, or null when the fetch
+     * failed or the panel answered with something unusable — the caller
+     * then keeps the cached list and shows a short "could not refresh"
+     * state. Never throws, never wipes the stored servers on failure.
      */
     fun refreshFromPanel(): PanelSyncResult? {
         return try {
             val body = HttpUtil.getUrlContent(
-                UrlContentRequest(url = PANEL_CONFIG_URL, timeout = 15000),
+                UrlContentRequest(url = panelConfigUrl(storedLicenseCode()), timeout = 15000),
             ) ?: return null
             val config = JsonUtil.fromJsonSafe(body, PanelConfig::class.java) ?: return null
 
@@ -162,8 +267,12 @@ object TartarusPanelSync {
                 MmkvManager.decodeServerList(PANEL_GROUP_ID).size
             }
 
+            // Per-server panel options (FinalMask / ECH) land on the
+            // imported profiles; see applyPremiumOptions for the matching.
+            applyPremiumOptions(config.premium.orEmpty())
+
             // Free: cache the raw list on device so the FreeGate tab works
-            // offline; the OpenVPN engine is a later step, these are list-only.
+            // offline; SoftEther connects to each entry's host.
             val freeList = config.free.orEmpty()
             MmkvManager.encodeTartarusFreeServers(JsonUtil.toJson(freeList))
 
@@ -173,6 +282,16 @@ object TartarusPanelSync {
             config.app_config?.let {
                 MmkvManager.encodeTartarusAppConfig(JsonUtil.toJson(it))
             }
+
+            // License verdict + online count + remote-config for the UI.
+            val license = config.license ?: LicenseStatus()
+            MmkvManager.encodeTartarusLicenseStatus(JsonUtil.toJson(license))
+            _status.value = PanelStatus(
+                license = license,
+                onlineUsers = config.online_users,
+                appConfig = config.app_config?.let { normalizeAppConfig(it) }
+                    ?: _status.value.appConfig,
+            )
 
             PanelSyncResult(premiumImported = imported, freeCount = freeList.size)
         } catch (e: Exception) {
@@ -205,16 +324,199 @@ object TartarusPanelSync {
      * malformed input yields the empty default. Internal for unit tests.
      */
     internal fun parseAppConfig(json: String): TartarusAppConfig {
-        return JsonUtil.fromJsonSafe(json, TartarusAppConfig::class.java)
-            ?: TartarusAppConfig()
+        val parsed = JsonUtil.fromJsonSafe(json, TartarusAppConfig::class.java)
+            ?: return TartarusAppConfig()
+        return normalizeAppConfig(parsed)
     }
 
     /**
-     * Parses a cached /api/config `free` list (a JSON array) into
+     * Gson bypasses Kotlin defaults for fields missing in an old cached
+     * JSON and writes null into non-null String fields; normalize those
+     * back to "" so callers can use the values safely. Internal for
+     * unit tests.
+     */
+    internal fun normalizeAppConfig(config: TartarusAppConfig): TartarusAppConfig {
+        return config.copy(
+            telegram_channel = config.telegram_channel ?: "",
+            support_url = config.support_url ?: "",
+            announcement = config.announcement ?: "",
+            update_url = config.update_url ?: "",
+            latest_version = config.latest_version ?: "",
+        )
+    }
+
+    /** The license status cached from the last successful fetch. */
+    fun cachedLicenseStatus(): LicenseStatus {
+        val json = MmkvManager.decodeTartarusLicenseStatus() ?: return LicenseStatus()
+        return parseLicenseStatus(json)
+    }
+
+    /** Parses a `license` block JSON. Pure; internal for unit tests. */
+    internal fun parseLicenseStatus(json: String): LicenseStatus {
+        return JsonUtil.fromJsonSafe(json, LicenseStatus::class.java)
+            ?: LicenseStatus()
+    }
+
+    /**
+     * One premium entry's panel options: the raw FinalMask JSON and the
+     * ECH config list Matin set in the panel. Null means "not set" —
+     * applying clears the profile field, so removing an option in the
+     * panel removes it in the app on the next refresh.
+     */
+    data class PremiumOptions(
+        val finalMask: String? = null,
+        val ech: String? = null,
+    )
+
+    /** Extracts [PremiumOptions] from a premium entry. Pure; internal
+     * for unit tests. Blank strings count as not set. */
+    internal fun premiumOptions(entry: JsonObject): PremiumOptions {
+        val options = entry.getObj("options") ?: return PremiumOptions()
+        return PremiumOptions(
+            finalMask = options.getString("finalMask")?.trim()?.takeIf { it.isNotEmpty() },
+            ech = options.getString("ech")?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    /**
+     * Applies each premium entry's [PremiumOptions] to its imported
+     * profile. Profiles are matched by remarks == entry name (the panel
+     * writes the name into the URI fragment, so the imported profile
+     * carries it): importBatchConfig dedupes and processes lines in
+     * reverse, skipping unparseable ones, so list position cannot be
+     * trusted as identity. Edge: two panel servers with the same name
+     * share the first matching profile and the second keeps no options
+     * — names are Matin's own labels, kept unique in the panel.
+     */
+    private fun applyPremiumOptions(entries: List<JsonObject>) {
+        if (entries.isEmpty()) return
+        val guidsByRemarks = MmkvManager.decodeServerList(PANEL_GROUP_ID)
+            .mapNotNull { guid ->
+                MmkvManager.decodeServerConfig(guid)?.let { profile -> profile.remarks to guid }
+            }
+            .toMap()
+        for (entry in entries) {
+            val name = entry.getString("name") ?: continue
+            val guid = guidsByRemarks[name] ?: continue
+            val profile = MmkvManager.decodeServerConfig(guid) ?: continue
+            val options = premiumOptions(entry)
+            if (profile.finalMask != options.finalMask ||
+                profile.echConfigList != options.ech
+            ) {
+                profile.finalMask = options.finalMask
+                profile.echConfigList = options.ech
+                MmkvManager.encodeServerConfig(guid, profile)
+            }
+        }
+    }
+
+    /**
+     * True when [latest] is a newer dotted-numeric version than
+     * [current] (e.g. "1.0.13" > "1.0.12"). Non-numeric or blank input
+     * is never newer, so a malformed panel value shows no banner.
+     * Pure; internal for unit tests.
+     */
+    internal fun isNewerVersion(latest: String, current: String): Boolean {
+        fun parts(version: String): List<Int>? {
+            val trimmed = version.trim().removePrefix("v")
+            if (trimmed.isEmpty()) return null
+            return trimmed.split(".").map { it.toIntOrNull() ?: return null }
+        }
+        val latestParts = parts(latest) ?: return false
+        val currentParts = parts(current) ?: return false
+        for (i in 0 until maxOf(latestParts.size, currentParts.size)) {
+            val l = latestParts.getOrElse(i) { 0 }
+            val c = currentParts.getOrElse(i) { 0 }
+            if (l != c) return l > c
+        }
+        return false
+    }
+
+    /** The anonymous heartbeat device id, generated once and stored. */
+    fun deviceId(): String {
+        MmkvManager.decodeTartarusDeviceId()?.takeIf { it.isNotBlank() }?.let { return it }
+        val id = UUID.randomUUID().toString()
+        MmkvManager.encodeTartarusDeviceId(id)
+        return id
+    }
+
+    /** Heartbeat request body JSON. Pure; internal for unit tests. The
+     * license code itself is never logged anywhere — only sent here. */
+    internal fun heartbeatBody(device: String, version: String, license: String?): String {
+        return JsonObject().apply {
+            addProperty("device", device)
+            addProperty("version", version)
+            addProperty("license", license ?: "")
+        }.toString()
+    }
+
+    /** Parses a heartbeat response's online count. Pure; internal for
+     * unit tests. Null when the body carries no usable count. */
+    internal fun parseOnlineUsers(json: String): Int? {
+        val obj = JsonUtil.fromJsonSafe(json, JsonObject::class.java) ?: return null
+        return obj.getInt("online_users")
+    }
+
+    /**
+     * Sends one presence heartbeat and folds the returned online count
+     * into [status]. Blocking network — call off the main thread.
+     * Never throws; a failed heartbeat leaves the last count in place.
+     */
+    fun sendHeartbeat(version: String) {
+        try {
+            val body = heartbeatBody(deviceId(), version, storedLicenseCode())
+            val request = Request.Builder()
+                .url(PANEL_HEARTBEAT_URL)
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            val client = OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string() ?: return
+                parseOnlineUsers(text)?.let { online ->
+                    _status.value = _status.value.copy(onlineUsers = online)
+                }
+            }
+        } catch (e: Exception) {
+            LogUtil.d("TartarusPanelSync", "heartbeat failed: ${e.message}")
+        }
+    }
+
+    /**
+     * Fetches one free server's .ovpn (base64) on demand — lite entries
+     * do not carry it. Blocking network — call off the main thread.
+     * Null on any failure. Internal parse helper below for unit tests.
+     */
+    fun fetchOvpnBase64(serverId: String): String? {
+        return try {
+            val body = HttpUtil.getUrlContent(
+                UrlContentRequest(
+                    url = "$PANEL_OVPN_URL?id=${encode(serverId)}",
+                    timeout = 15000,
+                ),
+            ) ?: return null
+            parseOvpnResponse(body)
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "TartarusPanelSync: .ovpn fetch failed for $serverId", e)
+            null
+        }
+    }
+
+    /** Extracts `ovpn_base64` from an /api/vpngate/ovpn response. Pure;
+     * internal for unit tests. */
+    internal fun parseOvpnResponse(json: String): String? {
+        val obj = JsonUtil.fromJsonSafe(json, JsonObject::class.java) ?: return null
+        return obj.getString("ovpn_base64")?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Parses a cached /api/config-lite `free` list (a JSON array) into
      * [FreeServer]s. Pure, so unit tests can cover it without storage.
-     * Entries without an `id` are skipped; `ovpn_base64` is kept verbatim
-     * for the OpenVPN engine (null when the panel served no config).
-     * Internal for unit tests.
+     * Entries without an `id` are skipped; `host` is the connect target
+     * and `ovpn_base64` (only in older cached lists) is kept verbatim
+     * for the OpenVPN engine. Internal for unit tests.
      */
     internal fun parseFreeServers(json: String): List<FreeServer> {
         val array = JsonUtil.fromJsonSafe(json, JsonArray::class.java) ?: return emptyList()
@@ -224,6 +526,7 @@ object TartarusPanelSync {
             val id = obj.getString("id") ?: return@mapNotNull null
             FreeServer(
                 id = id,
+                host = obj.getString("host")?.takeIf { it.isNotBlank() },
                 name = obj.getString("name") ?: id,
                 country = obj.getString("country") ?: "",
                 countryCode = obj.getString("country_code") ?: "",
@@ -463,8 +766,8 @@ object TartarusPanelSync {
 
     /**
      * Measures a FreeGate server's latency FROM THIS DEVICE (not from the
-     * panel/worker): a TCP connect to the server's OpenVPN endpoint taken
-     * from its own .ovpn config. The panel's `ping` comes from VPN Gate's
+     * panel/worker): a TCP connect to the server's endpoint (its lite
+     * `host` on 443, or an older cached entry's .ovpn `remote`). The panel's `ping` comes from VPN Gate's
      * feed, measured on their network — it says nothing about Matin's
      * latency from Iran, so the FreeGate tab shows this measurement
      * instead whenever one exists.
@@ -494,9 +797,14 @@ object TartarusPanelSync {
         }
     }
 
-    /** The OpenVPN endpoint (host, port) from a FreeGate server's .ovpn.
-     * Internal for unit tests: the device ping depends on this parse. */
+    /**
+     * A FreeGate server's endpoint (host, port): the lite entry's `host`
+     * on 443 (the SoftEther/native protocol port, and what the device
+     * ping measures) when present; otherwise the first `remote` line of
+     * an older cached entry's .ovpn. Internal for unit tests.
+     */
     internal fun freeServerRemote(server: FreeServer): Pair<String, Int>? {
+        server.host?.takeIf { it.isNotBlank() }?.let { return it to 443 }
         val b64 = server.ovpnBase64 ?: return null
         val config = try {
             String(Base64.getDecoder().decode(b64.replace("\\s".toRegex(), "")), StandardCharsets.UTF_8)

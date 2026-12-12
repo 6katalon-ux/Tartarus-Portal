@@ -39,6 +39,14 @@ class AboutViewModel(application: Application) : BaseViewModel(application) {
         if (url.isNotBlank()) Utils.openUri(context, url)
     }
 
+    fun openSupportUrl(context: Context) {
+        // Tartarus Portal: support URL from the admin panel (remote
+        // config), mirroring the Telegram channel. Nothing opens until
+        // Matin sets it in the panel.
+        val url = TartarusPanelSync.cachedAppConfig().support_url
+        if (url.isNotBlank()) Utils.openUri(context, url)
+    }
+
     fun openPrivacyPolicyUrl(context: Context) {
         Utils.openUri(context, AppConfig.APP_PRIVACY_POLICY)
     }

@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.handler.TartarusDiagnostics
@@ -72,6 +75,8 @@ import com.v2ray.ang.handler.TartarusPanelSync
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
 import com.v2ray.ang.vm.PanelSyncState
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -164,10 +169,23 @@ fun TartarusHomeScreen(
     val freeServers by mainViewModel.freeServers.collectAsStateWithLifecycle()
     val freeServerDevicePing by mainViewModel.freeServerDevicePing.collectAsStateWithLifecycle()
     val panelSyncState by mainViewModel.panelSyncState.collectAsStateWithLifecycle()
+    val panelStatus by mainViewModel.panelStatus.collectAsStateWithLifecycle()
     val softEtherState by mainViewModel.softEtherState.collectAsStateWithLifecycle()
     val selectedFreeServerId by mainViewModel.selectedFreeServerId.collectAsStateWithLifecycle()
     val displayText = mainViewModel.formatStatus(uiState.status)
     var selectedTab by rememberSaveable { mutableIntStateOf(TAB_SERVERS) }
+
+    // Panel tab visibility: when the panel hides the tab the user is
+    // on, fall back to Servers (always visible).
+    val showFreeGateTab = panelStatus.appConfig.showFreeGate
+    val showMasqueTab = panelStatus.appConfig.showMasque
+    LaunchedEffect(showFreeGateTab, showMasqueTab) {
+        if ((selectedTab == TAB_FREEGATE && !showFreeGateTab) ||
+            (selectedTab == TAB_MASQUE && !showMasqueTab)
+        ) {
+            selectedTab = TAB_SERVERS
+        }
+    }
 
     val isSoftEtherActive = softEtherState is TartarusSoftEther.SoftEtherState.Connecting ||
         softEtherState is TartarusSoftEther.SoftEtherState.Connected
@@ -203,8 +221,8 @@ fun TartarusHomeScreen(
     }
 
     // When the VPN connects and the last panel refresh failed, retry the
-    // fetch: the panel (workers.dev) is often unreachable from Iran on
-    // the direct connection, but reachable once the VPN is up. Keyed
+    // fetch: tartarus.cv is usually reachable direct, but a filtered
+    // line may only reach it once the VPN is up. Keyed
     // only on isAnyRunning, so a failed retry does not loop — it runs
     // once per connect, and the user can still tap Refresh by hand.
     LaunchedEffect(isAnyRunning) {
@@ -223,7 +241,10 @@ fun TartarusHomeScreen(
         // Navy header: shield + wordmark only (the status line moved
         // next to the connect button, so the header stays clean and
         // the title is never clipped by the status bar).
-        TartarusNavyHeader()
+        TartarusNavyHeader(onlineUsers = panelStatus.onlineUsers)
+
+        // Panel announcement + update banners under the header.
+        TartarusPanelBanners(appConfig = panelStatus.appConfig)
 
         // Tab content fills the space above the bottom navigation; the
         // floating connect button sits at its bottom-right corner.
@@ -254,8 +275,11 @@ fun TartarusHomeScreen(
                     rows = panelState.rows,
                     selectedGuid = uiState.selectedGuid,
                     panelSyncState = panelSyncState,
+                    licenseStatus = panelStatus.license,
                     onAction = onAction,
-                    onRefresh = { mainViewModel.refreshPanelServers() }
+                    onRefresh = { mainViewModel.refreshPanelServers() },
+                    onActivateLicense = { code -> mainViewModel.activateLicense(code) },
+                    onRemoveLicense = { mainViewModel.removeLicense() }
                 )
             }
 
@@ -310,6 +334,8 @@ fun TartarusHomeScreen(
         // tests the selected group's servers).
         TartarusBottomNav(
             selectedTab = selectedTab,
+            showFreeGateTab = showFreeGateTab,
+            showMasqueTab = showMasqueTab,
             onSelect = { tab ->
                 selectedTab = tab
                 when (tab) {
@@ -331,6 +357,7 @@ fun TartarusHomeScreen(
  * the title on every tab. */
 @Composable
 private fun TartarusNavyHeader(
+    onlineUsers: Int = 0,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -363,6 +390,71 @@ private fun TartarusNavyHeader(
                 maxLines = 1
             )
         }
+        // Online-users count from the panel heartbeat, small at the
+        // header's far side; hidden until the first count arrives.
+        if (onlineUsers > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(TartarusGreen)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.tartarus_online_users, onlineUsers),
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Panel banners under the header: the announcement Matin set in the
+ * panel (plain text), and an update prompt when the panel's
+ * latest_version is newer than this build — tapping it opens the
+ * panel's update_url. Both hide themselves when unset.
+ */
+@Composable
+private fun TartarusPanelBanners(appConfig: TartarusPanelSync.TartarusAppConfig) {
+    val context = LocalContext.current
+    if (appConfig.announcement.isNotBlank()) {
+        Text(
+            text = appConfig.announcement,
+            color = TartarusInk,
+            fontSize = 13.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(TartarusSelectedBg)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+        )
+    }
+    if (appConfig.update_url.isNotBlank() &&
+        TartarusPanelSync.isNewerVersion(appConfig.latest_version, BuildConfig.VERSION_NAME)
+    ) {
+        Text(
+            text = stringResource(
+                R.string.tartarus_update_available,
+                appConfig.latest_version
+            ),
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(TartarusOrange)
+                .clickable {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(appConfig.update_url))
+                        )
+                    }
+                }
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+        )
     }
 }
 
@@ -444,6 +536,8 @@ private fun TartarusFab(
 private fun TartarusBottomNav(
     selectedTab: Int,
     onSelect: (Int) -> Unit,
+    showFreeGateTab: Boolean = true,
+    showMasqueTab: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     // Plain Row bottom nav (not Material3 NavigationBar): NavigationBarItem
@@ -462,20 +556,24 @@ private fun TartarusBottomNav(
             selectedTab = selectedTab,
             onSelect = onSelect
         )
-        TartarusNavItem(
-            tab = TAB_FREEGATE,
-            labelRes = R.string.tartarus_tab_freegate,
-            iconRes = R.drawable.ic_privacy_24dp,
-            selectedTab = selectedTab,
-            onSelect = onSelect
-        )
-        TartarusNavItem(
-            tab = TAB_MASQUE,
-            labelRes = R.string.tartarus_tab_masque,
-            iconRes = R.drawable.ic_lock_24dp,
-            selectedTab = selectedTab,
-            onSelect = onSelect
-        )
+        if (showFreeGateTab) {
+            TartarusNavItem(
+                tab = TAB_FREEGATE,
+                labelRes = R.string.tartarus_tab_freegate,
+                iconRes = R.drawable.ic_privacy_24dp,
+                selectedTab = selectedTab,
+                onSelect = onSelect
+            )
+        }
+        if (showMasqueTab) {
+            TartarusNavItem(
+                tab = TAB_MASQUE,
+                labelRes = R.string.tartarus_tab_masque,
+                iconRes = R.drawable.ic_lock_24dp,
+                selectedTab = selectedTab,
+                onSelect = onSelect
+            )
+        }
         TartarusNavItem(
             tab = TAB_CUSTOM,
             labelRes = R.string.tartarus_tab_custom,
@@ -537,8 +635,11 @@ private fun TartarusServersTab(
     rows: List<ServerRowUiModel>,
     selectedGuid: String?,
     panelSyncState: PanelSyncState,
+    licenseStatus: TartarusPanelSync.LicenseStatus,
     onAction: (MainAction) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onActivateLicense: (String) -> Unit,
+    onRemoveLicense: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -588,6 +689,14 @@ private fun TartarusServersTab(
             )
         }
 
+        // License card: without a valid code the panel serves only its
+        // free-tier premium servers; entering a code unlocks the rest.
+        TartarusLicenseCard(
+            licenseStatus = licenseStatus,
+            onActivateLicense = onActivateLicense,
+            onRemoveLicense = onRemoveLicense
+        )
+
         if (rows.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -617,6 +726,109 @@ private fun TartarusServersTab(
                         isPrivate = true
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The Premium tab's license card. Invalid/no code: explains that only
+ * the free servers are visible and offers a code field + Activate
+ * (saving the code refreshes from the panel, whose verdict then shows
+ * here). Valid: shows the license label/expiry and a remove action.
+ */
+@Composable
+private fun TartarusLicenseCard(
+    licenseStatus: TartarusPanelSync.LicenseStatus,
+    onActivateLicense: (String) -> Unit,
+    onRemoveLicense: () -> Unit
+) {
+    var code by rememberSaveable { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFF9FAFB))
+            .border(1.dp, TartarusDivider, RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        if (licenseStatus.valid) {
+            val label = licenseStatus.label?.takeIf { it.isNotBlank() }
+            Text(
+                text = if (label != null) {
+                    stringResource(R.string.tartarus_license_active_named, label)
+                } else {
+                    stringResource(R.string.tartarus_license_active)
+                },
+                color = TartarusGreen,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            licenseStatus.expiresAt?.let { expiresAt ->
+                val date = remember(expiresAt) {
+                    SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(expiresAt))
+                }
+                Text(
+                    text = stringResource(R.string.tartarus_license_expires, date),
+                    color = TartarusMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            Text(
+                text = stringResource(R.string.tartarus_license_remove),
+                color = TartarusAlert,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clickable(onClick = onRemoveLicense)
+                    .padding(top = 8.dp)
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.tartarus_license_locked_title),
+                color = TartarusInk,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = stringResource(R.string.tartarus_license_locked_hint),
+                color = TartarusMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    placeholder = {
+                        Text(text = stringResource(R.string.tartarus_license_code_hint))
+                    },
+                    singleLine = true,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = TartarusSearchBg,
+                        unfocusedContainerColor = TartarusSearchBg,
+                        disabledContainerColor = TartarusSearchBg,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = TartarusNavy
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.tartarus_license_activate),
+                    color = if (code.isBlank()) TartarusMuted else TartarusNavy,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable(enabled = code.isNotBlank()) {
+                            onActivateLicense(code)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                )
             }
         }
     }

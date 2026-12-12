@@ -3,6 +3,7 @@ package com.v2ray.ang.handler
 import com.google.gson.JsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -260,5 +261,134 @@ class TartarusPanelSyncTest {
         val bad = TartarusPanelSync.parseAppConfig("not json")
         assertEquals("", bad.telegram_channel)
         assertEquals("", bad.support_url)
+    }
+
+    @Test
+    fun parseFreeServersReadsLiteHost() {
+        // Lite entries carry host and no ovpn_base64.
+        val json = """[{"id":"vg-203-0-113-10","host":"203.0.113.10","name":"Test",
+            "country":"Testland","country_code":"TL","ping":50,"score":10,
+            "ovpn_proto":"tcp"}]"""
+        val servers = TartarusPanelSync.parseFreeServers(json)
+        assertEquals(1, servers.size)
+        assertEquals("203.0.113.10", servers[0].host)
+        assertNull(servers[0].ovpnBase64)
+        assertEquals(
+            "203.0.113.10" to 443,
+            TartarusPanelSync.freeServerRemote(servers[0]),
+        )
+    }
+
+    @Test
+    fun parseAppConfigOldShapeKeepsTabsVisible() {
+        // A cached app_config from before the tab toggles existed:
+        // missing fields must not hide tabs or null the strings.
+        val cfg = TartarusPanelSync.parseAppConfig(
+            """{"telegram_channel":"https://t.me/example"}"""
+        )
+        assertTrue(cfg.showFreeGate)
+        assertTrue(cfg.showMasque)
+        assertEquals("", cfg.announcement)
+        assertEquals("", cfg.update_url)
+        assertEquals("", cfg.latest_version)
+        assertEquals("", cfg.support_url)
+    }
+
+    @Test
+    fun parseAppConfigReadsNewFields() {
+        val cfg = TartarusPanelSync.parseAppConfig(
+            """{"announcement":"hi","update_url":"https://example.com/app.apk",
+               "latest_version":"1.0.14","show_freegate":false,"show_masque":true}"""
+        )
+        assertEquals("hi", cfg.announcement)
+        assertEquals("https://example.com/app.apk", cfg.update_url)
+        assertEquals("1.0.14", cfg.latest_version)
+        assertFalse(cfg.showFreeGate)
+        assertTrue(cfg.showMasque)
+    }
+
+    @Test
+    fun premiumOptionsExtractsAndClears() {
+        val withOptions = JsonObject().apply {
+            add("options", JsonObject().apply {
+                addProperty("finalMask", "{\"tcp\":[]}")
+                addProperty("ech", "ech-list")
+            })
+        }
+        val options = TartarusPanelSync.premiumOptions(withOptions)
+        assertEquals("{\"tcp\":[]}", options.finalMask)
+        assertEquals("ech-list", options.ech)
+
+        // No options block / blank strings mean "clear the fields".
+        assertNull(TartarusPanelSync.premiumOptions(JsonObject()).finalMask)
+        val blank = JsonObject().apply {
+            add("options", JsonObject().apply {
+                addProperty("finalMask", "  ")
+                addProperty("ech", "")
+            })
+        }
+        assertNull(TartarusPanelSync.premiumOptions(blank).finalMask)
+        assertNull(TartarusPanelSync.premiumOptions(blank).ech)
+    }
+
+    @Test
+    fun panelConfigUrlCarriesLicenseOnlyWhenStored() {
+        assertEquals(
+            "https://tartarus.cv/api/config-lite",
+            TartarusPanelSync.panelConfigUrl(null),
+        )
+        assertEquals(
+            "https://tartarus.cv/api/config-lite",
+            TartarusPanelSync.panelConfigUrl("  "),
+        )
+        assertEquals(
+            "https://tartarus.cv/api/config-lite?license=TP-TEST-CODE",
+            TartarusPanelSync.panelConfigUrl("TP-TEST-CODE"),
+        )
+    }
+
+    @Test
+    fun parseLicenseStatusReadsPanelBlock() {
+        val valid = TartarusPanelSync.parseLicenseStatus(
+            """{"valid":true,"label":"Tester","expiresAt":1893456000000}"""
+        )
+        assertTrue(valid.valid)
+        assertEquals("Tester", valid.label)
+        assertEquals(1893456000000L, valid.expiresAt)
+        assertFalse(TartarusPanelSync.parseLicenseStatus("""{"valid":false}""").valid)
+        assertFalse(TartarusPanelSync.parseLicenseStatus("not json").valid)
+    }
+
+    @Test
+    fun isNewerVersionComparesDottedNumbers() {
+        assertTrue(TartarusPanelSync.isNewerVersion("1.0.14", "1.0.13"))
+        assertTrue(TartarusPanelSync.isNewerVersion("1.1", "1.0.13"))
+        assertTrue(TartarusPanelSync.isNewerVersion("v2.0.0", "1.9.9"))
+        assertFalse(TartarusPanelSync.isNewerVersion("1.0.13", "1.0.13"))
+        assertFalse(TartarusPanelSync.isNewerVersion("1.0.12", "1.0.13"))
+        assertFalse(TartarusPanelSync.isNewerVersion("", "1.0.13"))
+        assertFalse(TartarusPanelSync.isNewerVersion("soon", "1.0.13"))
+    }
+
+    @Test
+    fun heartbeatBodyAndOnlineParse() {
+        val body = TartarusPanelSync.heartbeatBody("device-1", "1.0.13", "TP-TEST")
+        assertTrue(body.contains("\"device\":\"device-1\""))
+        assertTrue(body.contains("\"version\":\"1.0.13\""))
+        assertEquals(7, TartarusPanelSync.parseOnlineUsers("""{"ok":true,"online_users":7}"""))
+        assertNull(TartarusPanelSync.parseOnlineUsers("""{"ok":true}"""))
+        assertNull(TartarusPanelSync.parseOnlineUsers("not json"))
+    }
+
+    @Test
+    fun parseOvpnResponseExtractsBase64() {
+        assertEquals(
+            "Y2xpZW50Cg==",
+            TartarusPanelSync.parseOvpnResponse(
+                """{"id":"vg-1","ovpn_base64":"Y2xpZW50Cg=="}"""
+            ),
+        )
+        assertNull(TartarusPanelSync.parseOvpnResponse("""{"error":"server not found"}"""))
+        assertNull(TartarusPanelSync.parseOvpnResponse("not json"))
     }
 }

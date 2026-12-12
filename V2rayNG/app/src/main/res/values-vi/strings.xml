@@ -43,6 +43,17 @@
     <string name="tartarus_diagnostics_copied">Copied — send it to Muse</string>
     <string name="tartarus_diagnostics_refresh">Refresh</string>
     <string name="tartarus_diagnostics_close">Close</string>
+    <string name="tartarus_support">Support</string>
+    <string name="tartarus_online_users">%1$d online</string>
+    <string name="tartarus_update_available">Update %1$s is available — tap to download</string>
+    <string name="tartarus_license_active">Premium is active</string>
+    <string name="tartarus_license_active_named">Premium is active • %1$s</string>
+    <string name="tartarus_license_expires">Expires %1$s</string>
+    <string name="tartarus_license_remove">Remove license code</string>
+    <string name="tartarus_license_locked_title">Premium servers are locked</string>
+    <string name="tartarus_license_locked_hint">Only the free servers are visible. Enter a license code to unlock all premium servers.</string>
+    <string name="tartarus_license_code_hint">License code</string>
+    <string name="tartarus_license_activate">Activate</string>
     <string name="app_widget_name">Kết nối ngay</string>
     <string name="app_tile_name">Kết nối ngay</string>
     <string name="app_tile_first_use">Vui lòng thêm một cấu hình vào Tartarus Portal để sử dụng!</string>

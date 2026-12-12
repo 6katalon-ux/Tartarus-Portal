@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.v2ray.ang.AngApplication
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.GroupMapItem
@@ -139,6 +140,13 @@ class MainViewModel(
     /** The free VPN Gate servers cached on device (from the last panel fetch). */
     private val _freeServers = MutableStateFlow<List<TartarusPanelSync.FreeServer>>(emptyList())
     val freeServers: StateFlow<List<TartarusPanelSync.FreeServer>> = _freeServers.asStateFlow()
+
+    /**
+     * Tartarus Portal: live panel status — license verdict, online-users
+     * count, app remote-config (announcement, update banner, tab
+     * visibility). Updated by every panel refresh and heartbeat.
+     */
+    val panelStatus: StateFlow<TartarusPanelSync.PanelStatus> = TartarusPanelSync.status
 
     /**
      * Tartarus Portal: the OpenVPN engine state (FreeGate), from
@@ -299,6 +307,15 @@ class MainViewModel(
                 if (_panelSyncState.value != PanelSyncState.Refreshing) {
                     refreshPanelServers()
                 }
+            }
+        }
+        // Tartarus Portal: presence heartbeat for the online-users
+        // count — once now, then every 2 minutes while the app process
+        // lives (the panel keeps presence for 5 minutes).
+        viewModelScope.launch(ioDispatcher) {
+            while (true) {
+                TartarusPanelSync.sendHeartbeat(BuildConfig.VERSION_NAME)
+                delay(HEARTBEAT_MS)
             }
         }
         // Tartarus Portal: listen to the OpenVPN engine's status
@@ -873,7 +890,27 @@ class MainViewModel(
             _panelSyncState.value = PanelSyncState.Idle
             setupGroupTab(forceRefresh = true)
             refreshSelectedGuid()
+            // A refresh just proved reachability; heartbeat now so the
+            // online count (and a just-entered license) shows at once.
+            TartarusPanelSync.sendHeartbeat(BuildConfig.VERSION_NAME)
         }
+    }
+
+    /**
+     * Tartarus Portal: stores the license code entered in the Premium
+     * tab and refreshes, so the panel's verdict (and the full premium
+     * list for a valid code) applies immediately.
+     */
+    fun activateLicense(code: String) {
+        TartarusPanelSync.storeLicenseCode(code)
+        refreshPanelServers()
+    }
+
+    /** Tartarus Portal: removes the stored license code and refreshes
+     * back to the free-tier premium list. */
+    fun removeLicense() {
+        TartarusPanelSync.storeLicenseCode("")
+        refreshPanelServers()
     }
 
     private fun exportAllAsync() {
@@ -1447,6 +1484,7 @@ class MainViewModel(
 
         /** Tartarus Portal: panel auto-refresh cadence while the app is open. */
         private const val PANEL_AUTO_REFRESH_MS = 10 * 60 * 1000L
+        private const val HEARTBEAT_MS = 2 * 60 * 1000L
 
         /**
          * PattNG: what becomes of a reading of a group numbered [number] when the one shown last is [lastShown], taken

@@ -11,9 +11,13 @@ import android.os.IBinder
 import android.os.Looper
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.util.LogUtil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.StringReader
 
 /**
@@ -258,12 +262,41 @@ object TartarusOpenVpn {
 
     /**
      * Starts OpenVPN with [server]'s .ovpn config (decoded from its
-     * base64 `ovpn_base64`). Returns false — and leaves the state at
+     * base64 `ovpn_base64`; lite entries carry none — use
+     * [connectWithOnDemandConfig] for those). Returns false — and leaves the state at
      * [OpenVpnState.Failed] — when the engine is not in this build, the
      * server has no config, or the config cannot be parsed/started.
      * The caller (MainActivity) must have stopped Xray first and hold
      * the VPN permission; this function only starts the OpenVPN service.
      */
+    /**
+     * Connects, fetching the server's .ovpn on demand first when the
+     * lite panel entry did not carry one (the normal case since
+     * 1.0.13). The fetch runs on IO; state shows Connecting meanwhile
+     * and Failed("no-config") when the fetch fails — the same clear
+     * failure [connect] gives for a missing config. The caller must
+     * have stopped the other engines and hold the VPN permission, as
+     * for [connect].
+     */
+    fun connectWithOnDemandConfig(context: Context, server: TartarusPanelSync.FreeServer) {
+        if (!server.ovpnBase64.isNullOrBlank()) {
+            connect(context, server)
+            return
+        }
+        currentServerName = server.name
+        _state.value = OpenVpnState.Connecting(server.name, "FETCHING_CONFIG")
+        CoroutineScope(Dispatchers.IO).launch {
+            val fetched = TartarusPanelSync.fetchOvpnBase64(server.id)
+            withContext(Dispatchers.Main) {
+                if (fetched.isNullOrBlank()) {
+                    _state.value = OpenVpnState.Failed("no-config")
+                } else {
+                    connect(context, server.copy(ovpnBase64 = fetched))
+                }
+            }
+        }
+    }
+
     fun connect(context: Context, server: TartarusPanelSync.FreeServer): Boolean {
         val ovpnText = server.ovpnBase64?.let { base64 ->
             try {

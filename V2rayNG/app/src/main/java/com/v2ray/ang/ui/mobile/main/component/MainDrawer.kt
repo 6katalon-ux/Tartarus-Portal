@@ -38,6 +38,8 @@ enum class MainDestination(@DrawableRes val iconRes: Int, @StringRes val labelRe
     Settings(R.drawable.ic_settings_24dp, R.string.title_settings),
     // PattNG: the PattNG Telegram channel, moved here from About, takes the place of upstream's Promotion.
     TelegramChannel(R.drawable.ic_telegram_24dp, R.string.title_tg_channel),
+    // Tartarus Portal: support link from the admin panel (remote config), like the Telegram channel.
+    Support(R.drawable.ic_feedback_24dp, R.string.tartarus_support),
     Logcat(R.drawable.ic_logcat_24dp, R.string.title_logcat),
     CheckUpdate(R.drawable.ic_check_update_24dp, R.string.update_check_for_update),
     BackupRestore(R.drawable.ic_restore_24dp, R.string.title_configuration_backup_restore),
@@ -54,6 +56,7 @@ internal val primaryDrawerItems = listOf(
 
 internal val drawerItems = primaryDrawerItems + listOf(
     MainDestination.TelegramChannel,
+    MainDestination.Support,
     MainDestination.Logcat,
     MainDestination.CheckUpdate,
     MainDestination.BackupRestore,
