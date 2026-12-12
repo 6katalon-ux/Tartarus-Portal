@@ -279,20 +279,26 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
-    # No Decode Keystore step: a fresh fork inherits no signing secrets, and the
-    # unsigned debug build below needs no keystore. Re-add it (and switch back to
-    # the signed assembleRelease) when the keystore secrets are configured.
+    - name: Decode keystore
+      env:
+        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      run: |
+        echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/tartarus-release.keystore"
+
     - name: Build APK
+      env:
+        KEYSTORE_FILE: ${{ runner.temp }}/tartarus-release.keystore
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       run: |
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
         # The JVM unit tests are the only automated check of the Kotlin logic; a failure stops the
         # build before anything is assembled.
-        # Debug (unsigned) build: the fork has no signing keystore yet, so assembleDebug
-        # replaces the signed assembleRelease until the keystore secrets are added.
         ./gradlew :app:testPlaystoreDebugUnitTest
-        ./gradlew assembleDebug
+        ./gradlew assembleRelease
 
     # When the unit tests fail, the console log only names the test and the
     # exception; the full stack trace lives in the JUnit XML on the runner.
@@ -317,7 +323,7 @@ jobs:
         # Looked into as ZIP files: every ABI the Aether core is built for has to carry the core, its
         # Psiphon client and its pluggable transport, and each APK's native files are listed for the record.
         status=0
-        for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*.apk; do
+        for apk in ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*.apk; do
           entries=$(unzip -Z1 "$apk" | grep '^lib/' || true)
           echo "$(basename "$apk"):"
           echo "$entries" | sed 's/^/  /'
@@ -353,7 +359,7 @@ jobs:
       run: |
         VERSION=$(grep 'versionName' V2rayNG/app/build.gradle.kts | grep -oP '"\K[0-9]+\.[0-9]+\.[0-9]+' | tail -1)
         TAG="v$VERSION"
-        APK=$(ls V2rayNG/app/build/outputs/apk/*/debug/*arm64-v8a*.apk | head -1)
+        APK=$(ls V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk | head -1)
         echo "Publishing $APK as release $TAG"
         gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Tartarus Portal $TAG" --notes "Debug build (arm64-v8a). Based On PattNG By Patterniha."
         gh release upload "$TAG" "$APK" --clobber
